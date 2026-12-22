@@ -1,0 +1,102 @@
+// The calls workers make to the coordinator. Workers pull; the coordinator never dials a worker.
+syntax = "proto3";
+
+package flakefleet.v1;
+
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/matchalatte2609/flakefleet/proto/flakefleet/v1;flakefleetv1";
+
+service CoordinatorService {
+  // Claim leases one queued shard to a worker.
+  rpc Claim(ClaimRequest) returns (ClaimResponse);
+  // Heartbeat extends a lease. Workers send it well before the lease expires.
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  // Report sends the outcome of one or more test executions. It is safe to retry.
+  rpc Report(ReportRequest) returns (ReportResponse);
+}
+
+// Lease names one claim of one shard.
+message Lease {
+  string shard_id = 1;
+  // Fencing number. Every claim of a shard raises it, and results carrying an
+  // older number are rejected.
+  int64 attempt = 2;
+}
+
+message ClaimRequest {
+  string worker_id = 1;
+}
+
+message ClaimResponse {
+  // Unset when nothing is queued.
+  Shard shard = 1;
+  // How long to wait before asking again when shard is unset.
+  google.protobuf.Duration retry_after = 2;
+}
+
+message Shard {
+  Lease lease = 1;
+  // How long the lease lasts from the claim or from the last heartbeat.
+  google.protobuf.Duration lease_duration = 2;
+  // Precompiled Go test binary that holds every test in the shard.
+  string binary_path = 3;
+  string binary_hash = 4;
+  repeated Test tests = 5;
+}
+
+message Test {
+  string test_id = 1;
+  // Name of the test function inside the binary.
+  string name = 2;
+  google.protobuf.Duration timeout = 3;
+  // The declared environment, which is also part of the cache key.
+  map<string, string> env = 4;
+}
+
+message HeartbeatRequest {
+  string worker_id = 1;
+  Lease lease = 2;
+}
+
+message HeartbeatResponse {
+  // False when the lease is no longer held. The worker must stop the shard.
+  bool lease_held = 1;
+}
+
+message ReportRequest {
+  string worker_id = 1;
+  Lease lease = 2;
+  repeated Result results = 3;
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_PASSED = 1;
+  OUTCOME_FAILED = 2;
+  OUTCOME_TIMED_OUT = 3;
+}
+
+// Result is the outcome of one execution of one test.
+message Result {
+  string test_id = 1;
+  Outcome outcome = 2;
+  google.protobuf.Duration duration = 3;
+  // Combined stdout and stderr. The worker truncates long output.
+  bytes output = 4;
+}
+
+enum Receipt {
+  RECEIPT_UNSPECIFIED = 0;
+  // Stored by this call.
+  RECEIPT_RECORDED = 1;
+  // Already stored by an earlier call; nothing changed.
+  RECEIPT_DUPLICATE = 2;
+  // The lease attempt is old; the result was discarded.
+  RECEIPT_STALE = 3;
+}
+
+message ReportResponse {
+  // One receipt per result, in request order.
+  repeated Receipt receipts = 1;
+}

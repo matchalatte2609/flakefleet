@@ -12,6 +12,4 @@ import (
 	_ "go.opentelemetry.io/otel"
 	_ "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	_ "go.opentelemetry.io/otel/sdk/trace"
-	_ "google.golang.org/grpc"
-	_ "google.golang.org/protobuf/proto"
 )

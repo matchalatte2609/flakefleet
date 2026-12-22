@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** confirm CI is green on GitHub (finishes M0), then list the M1 steps and do the first
+**Next step:** M1.2
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -11,6 +11,10 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 - [x] M0.3 GitHub Actions workflow that runs `make check` with the race detector and builds `web/`
 
 ## M1 Contracts
+- [x] M1.1 `.proto` file for the worker-to-coordinator gRPC calls, generated Go code, `make proto`
+- [ ] M1.2 Domain types and test state rules in `internal/core`, with an injected clock
+- [ ] M1.3 Interfaces in `internal/core` that the lanes build against
+- [ ] M1.4 In-memory fakes and the contract tests that the real versions must also pass
 ## M2 One test end to end
 ## M3 Wave 1: A queue, B worker, C live page (helpers)
 ## M4 Integrate
@@ -26,3 +30,6 @@ step below. When a milestone has no steps yet, list its steps here first, then d
   OpenTelemetry (otel, sdk, OTLP gRPC trace exporter, otelgrpc) and the official MCP Go SDK. Tests use the
   standard library. Ask before adding another.
 - M0.2: the development database listens on port 5433, because 5432 was already taken on this machine.
+- M1.1: workers report each execution and the coordinator decides on reruns. A shard carries the test
+  binary's path, so workers must be able to read that path (shared disk or baked into the image).
+- M1.1: `buf` and the two protoc plugins run through `go run` at pinned versions.

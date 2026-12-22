@@ -13,6 +13,7 @@ Needs Go 1.26 or newer.
 ```sh
 make check   # vet, lint and tests with the race detector
 make fmt     # format the code
+make proto   # regenerate Go code after editing proto/
 ```
 
 The first `make check` downloads and builds the pinned linter, so it takes longer.
