@@ -79,8 +79,8 @@ func (f fixture) record(lease core.Lease, id core.TestID, outcome core.Outcome, 
 	if err != nil {
 		f.t.Fatalf("Record: %v", err)
 	}
-	if expected := []core.Recorded{{Receipt: want, State: state}}; !slices.Equal(got, expected) {
-		f.t.Fatalf("Record = %v, want %v", got, expected)
+	if len(got) != 1 || got[0].Receipt != want || got[0].State != state || got[0].RunID == "" {
+		f.t.Fatalf("Record = %+v, want %s and %s with a run ID", got, want, state)
 	}
 }
 

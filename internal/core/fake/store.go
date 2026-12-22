@@ -190,6 +190,7 @@ func (s *Store) Record(_ context.Context, lease core.Lease, results []core.Resul
 				sh.held = false
 			}
 		}
+		out[i].RunID = t.status.RunID
 		out[i].State = t.status.State
 	}
 	return out, nil

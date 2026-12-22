@@ -64,6 +64,8 @@ const (
 // Recorded is the answer to one reported result.
 type Recorded struct {
 	Receipt Receipt
+	// RunID is the run that the test belongs to.
+	RunID RunID
 	// State is the state of the test after the call.
 	State TestState
 }
