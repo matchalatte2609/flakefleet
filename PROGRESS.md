@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M2.4
+**Next step:** list the M3 lane steps, then start wave 1 (M2 is done)
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -19,7 +19,7 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 - [x] M2.1 gRPC server in `internal/rpc` over `core.Queue`, publishing state changes
 - [x] M2.2 Worker: a minimal one-process-per-test runner and the claim, run, report loop
 - [x] M2.3 `coordinator` and `worker` commands, with a small HTTP API to create and read a run
-- [ ] M2.4 `ff run`, and an end-to-end test with separate processes
+- [x] M2.4 `ff run`, and an end-to-end test with separate processes
 ## M3 Wave 1: A queue, B worker, C live page (helpers)
 ## M4 Integrate
 ## M5 Wave 2: A recovery, B flake detection, C telemetry (helpers)
