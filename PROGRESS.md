@@ -3,12 +3,12 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M0.3
+**Next step:** confirm CI is green on GitHub (finishes M0), then list the M1 steps and do the first
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
 - [x] M0.2 All allowed Go dependencies pinned in `go.mod` and kept there by a blank-import file until used, Docker Compose with PostgreSQL, `web/` scaffold with React, Vite and TypeScript
-- [ ] M0.3 GitHub Actions workflow that runs `make check` with the race detector and builds `web/`
+- [x] M0.3 GitHub Actions workflow that runs `make check` with the race detector and builds `web/`
 
 ## M1 Contracts
 ## M2 One test end to end
