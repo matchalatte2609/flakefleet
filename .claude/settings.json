@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": [
+      "Bash(go *)",
+      "Bash(make *)",
+      "Bash(gofmt *)",
+      "Bash(golangci-lint *)",
+      "Bash(buf *)",
+      "Bash(npm *)",
+      "Bash(docker compose *)"
+    ],
+    "deny": [
+      "Bash(git *)",
+      "Bash(/usr/bin/git *)",
+      "Bash(gh *)",
+      "EnterWorktree",
+      "Agent(isolation:worktree)"
+    ]
+  }
+}
