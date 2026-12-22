@@ -1,0 +1,22 @@
+# Local development database. The credentials are for this machine only.
+name: flakefleet
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: flakefleet
+      POSTGRES_PASSWORD: flakefleet
+      POSTGRES_DB: flakefleet
+    ports:
+      - "127.0.0.1:${FLAKEFLEET_DB_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "flakefleet", "-d", "flakefleet"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

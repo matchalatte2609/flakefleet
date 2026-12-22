@@ -16,3 +16,23 @@ make fmt     # format the code
 ```
 
 The first `make check` downloads and builds the pinned linter, so it takes longer.
+
+### Database
+
+```sh
+docker compose up -d --wait   # PostgreSQL on 127.0.0.1:5433
+docker compose down
+```
+
+Set `FLAKEFLEET_DB_PORT` to use another port.
+
+### Web UI
+
+Needs Node 22.12 or newer.
+
+```sh
+cd web
+npm ci
+npm run dev     # local dev server
+npm run build   # type-check and build
+```
