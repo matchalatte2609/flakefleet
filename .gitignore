@@ -1,0 +1,13 @@
+# Build output
+/bin/
+*.test
+*.out
+
+# Local environment
+.env
+.env.*
+.DS_Store
+
+# Web
+web/node_modules/
+web/dist/

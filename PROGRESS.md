@@ -3,10 +3,10 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M0.1
+**Next step:** M0.2
 
 ## M0 Skeleton
-- [ ] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
+- [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
 - [ ] M0.2 All allowed Go dependencies pinned in `go.mod` and kept there by a blank-import file until used, Docker Compose with PostgreSQL, `web/` scaffold with React, Vite and TypeScript
 - [ ] M0.3 GitHub Actions workflow that runs `make check` with the race detector and builds `web/`
 
@@ -20,4 +20,5 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 ## M8 Public demo and final README
 
 ## Decisions made along the way
-None yet.
+- M0.1: module path is `github.com/matchalatte2609/flakefleet`, assumed from the git user name.
+- M0.1: golangci-lint is not installed locally; the Makefile runs a pinned version with `go run`.
