@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M2.2
+**Next step:** M2.3
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -17,7 +17,7 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 - [x] M1.4 In-memory fakes and the contract tests that the real versions must also pass
 ## M2 One test end to end
 - [x] M2.1 gRPC server in `internal/rpc` over `core.Queue`, publishing state changes
-- [ ] M2.2 Worker: a minimal one-process-per-test runner and the claim, run, report loop
+- [x] M2.2 Worker: a minimal one-process-per-test runner and the claim, run, report loop
 - [ ] M2.3 `coordinator` and `worker` commands, with a small HTTP API to create and read a run
 - [ ] M2.4 `ff run`, and an end-to-end test with separate processes
 ## M3 Wave 1: A queue, B worker, C live page (helpers)
@@ -41,3 +41,6 @@ step below. When a milestone has no steps yet, list its steps here first, then d
   the last outcome picks `FAILED` or `TIMED_OUT`.
 - M1.3: a lease stays held past its expiry until `ExpireLeases` takes it back. Live events are kept in
   memory only. The result cache interface is left for M7-A.
+- M2.2: a test the worker cannot run at all gets no result and stays `LEASED`. Until M5-A adds expiry, such
+  a run never finishes. A timeout kills only the test process; killing its children is M3-B. A skipped
+  test currently counts as passed.
