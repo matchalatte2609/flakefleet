@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M1.3
+**Next step:** M1.4
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -13,7 +13,7 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 ## M1 Contracts
 - [x] M1.1 `.proto` file for the worker-to-coordinator gRPC calls, generated Go code, `make proto`
 - [x] M1.2 Domain types and test state rules in `internal/core`, with an injected clock
-- [ ] M1.3 Interfaces in `internal/core` that the lanes build against
+- [x] M1.3 Interfaces in `internal/core` that the lanes build against
 - [ ] M1.4 In-memory fakes and the contract tests that the real versions must also pass
 ## M2 One test end to end
 ## M3 Wave 1: A queue, B worker, C live page (helpers)
@@ -35,3 +35,5 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 - M1.1: `buf` and the two protoc plugins run through `go run` at pinned versions.
 - M1.2: a timeout is rerun like a failure. A rerun budget of 5 means up to 6 executions. When all fail,
   the last outcome picks `FAILED` or `TIMED_OUT`.
+- M1.3: a lease stays held past its expiry until `ExpireLeases` takes it back. Live events are kept in
+  memory only. The result cache interface is left for M7-A.
