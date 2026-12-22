@@ -90,9 +90,9 @@ func (f DetectorFunc) Decide(current, prior []Outcome, rerunBudget int) TestStat
 // handed out by that claim has a result. A shard that then still has QUEUED
 // tests goes back in the queue.
 type Queue interface {
-	// Claim leases the oldest queued shard to worker for ttl and raises its
-	// attempt number. The shard holds only the tests without a final state,
-	// which become LEASED. It returns ErrNoWork if nothing is queued.
+	// Claim leases the earliest created shard that is queued to worker for ttl
+	// and raises its attempt number. The shard holds only the tests without a
+	// final state, which become LEASED. It returns ErrNoWork if nothing is queued.
 	Claim(ctx context.Context, worker WorkerID, ttl time.Duration) (Shard, Lease, error)
 
 	// Heartbeat moves the expiry of a held lease to ttl from now. It returns
@@ -102,7 +102,8 @@ type Queue interface {
 	// Record stores results, one answer per result in the same order. A test
 	// has at most one result per lease: reporting it again is DUPLICATE, even
 	// after the lease has ended. Otherwise a lease that is not held is STALE.
-	// Neither changes anything.
+	// Neither changes anything. A test outside the lease's shard fails the whole
+	// call with ErrNotFound.
 	Record(ctx context.Context, lease Lease, results []Result) ([]Recorded, error)
 
 	// ExpireLeases requeues every shard whose lease has expired and returns the
