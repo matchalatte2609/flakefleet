@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M2.3
+**Next step:** M2.4
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -18,7 +18,7 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 ## M2 One test end to end
 - [x] M2.1 gRPC server in `internal/rpc` over `core.Queue`, publishing state changes
 - [x] M2.2 Worker: a minimal one-process-per-test runner and the claim, run, report loop
-- [ ] M2.3 `coordinator` and `worker` commands, with a small HTTP API to create and read a run
+- [x] M2.3 `coordinator` and `worker` commands, with a small HTTP API to create and read a run
 - [ ] M2.4 `ff run`, and an end-to-end test with separate processes
 ## M3 Wave 1: A queue, B worker, C live page (helpers)
 ## M4 Integrate
@@ -44,3 +44,5 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 - M2.2: a test the worker cannot run at all gets no result and stays `LEASED`. Until M5-A adds expiry, such
   a run never finishes. A timeout kills only the test process; killing its children is M3-B. A skipped
   test currently counts as passed.
+- M2.3: the API runs only suites named at coordinator start (`-suite name=path`), never a path from a
+  request. Both ports listen on 127.0.0.1 and have no authentication. Shards hold 10 tests.
