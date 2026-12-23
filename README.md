@@ -3,8 +3,8 @@
 A Go service that splits a test suite across a fleet of workers, survives workers dying
 mid-run, and separates flaky tests from real failures.
 
-**Status:** early development. A coordinator and workers run a suite end to end, with results
-kept in memory. Surviving dead workers and detecting flaky tests are not finished. See
+**Status:** early development. A coordinator and workers run a suite end to end. Surviving
+dead workers and detecting flaky tests are not finished. See
 [PLAN.md](PLAN.md) for the design and [PROGRESS.md](PROGRESS.md) for where the build is.
 
 ## Try it
@@ -14,6 +14,13 @@ make build
 bin/coordinator -suite smoke=bin/smoke.test   # terminal 1
 bin/worker                                    # terminal 2
 bin/ff run smoke                              # terminal 3
+```
+
+Results are kept in memory. To keep them in PostgreSQL, start the database (see below) and
+set this before starting the coordinator:
+
+```sh
+export FLAKEFLEET_DATABASE_URL='postgres://flakefleet:flakefleet@127.0.0.1:5433/flakefleet?sslmode=disable'
 ```
 
 ## Development

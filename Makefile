@@ -13,7 +13,7 @@ check: vet lint test
 # The PostgreSQL tests are skipped unless FLAKEFLEET_TEST_DATABASE_URL is set.
 check-db:
 	docker compose up -d --wait
-	FLAKEFLEET_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 ./internal/store/...
+	FLAKEFLEET_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 ./internal/store/... ./cmd/ff
 
 # Builds the three programs and the one-test sample suite into bin/.
 build:

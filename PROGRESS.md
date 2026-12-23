@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** list the M4 steps, then do the first (M3 is done once CI passes)
+**Next step:** M4.2
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -26,14 +26,17 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 - [x] M3-B Worker pool, process-group timeouts, first 40 sample tests
 - [x] M3-C JSON API, event stream with resume, web run page on fake data
 ## M4 Integrate
-Left over from M3, to cover when listing the steps:
-- `cmd/coordinator`: use `store.New` (after `store.Migrate`), and share one `Events` between `rpc` and
-  `httpapi.NewHandler` with `WithEvents` and `WithShutdown`. Until then the page cannot update live.
-- `cmd/worker`: a `-parallel` flag for `Worker.Parallel`.
-- The 40 samples are in `corpus/testdata/shop`. Hanging ones need a short `-test-timeout`.
-- `rpc` publishes events with no ordering between calls, so a late `QUEUED` could follow a newer `LEASED`.
-- `core.Events` should say what `Subscribe` does about discarded events. `fake.Events` keeps them all.
-- Nothing serves `web/dist` yet (M7-C or M8).
+- [x] M4.1 Coordinator keeps runs in PostgreSQL (`-database` or `FLAKEFLEET_DATABASE_URL`, memory without one)
+- [ ] M4.2 Worker refuses a test binary whose hash differs from the run's. It does not check today, and
+  runs now outlive a rebuild, so a result could be recorded under the wrong hash.
+- [ ] M4.3 Live events: share one `core.Events` between `rpc` and `httpapi.NewHandler` (`WithEvents`,
+  `WithShutdown`). `rpc` publishes with no ordering between calls, so a late `QUEUED` could follow a newer
+  `LEASED`. `core.Events` should say what `Subscribe` does about discarded events (`fake.Events` keeps all).
+- [ ] M4.4 `-parallel` flag for `cmd/worker`; build the 40 samples in `corpus/testdata/shop`, with a short
+  `-test-timeout` for the hanging ones
+- [ ] M4.5 All 40 samples run across 4 workers and appear live on the page, with an end-to-end test
+
+Nothing serves `web/dist` yet; that is left to M7-C or M8.
 ## M5 Wave 2: A recovery, B flake detection, C telemetry (helpers)
 ## M6 Experiments and results
 ## M7 Wave 3: A cache, B MCP tools, C Kubernetes and demo limits (helpers)
