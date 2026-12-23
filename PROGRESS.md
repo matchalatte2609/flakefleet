@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** list the M6 steps, then do the first (M5 is done once CI passes)
+**Next step:** M6.2
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -46,6 +46,13 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
 - [x] M5.1 Join in `cmd/` (main agent): expiry timer, sharder, detector, telemetry. Check that a killed
   worker's tests finish elsewhere, a late result is rejected, and one trace covers submit to result
 ## M6 Experiments and results
+- [x] M6.1 `ff bench`, its results files in `results/`, and the queue experiment (1, 8 and 32 claimers)
+- [ ] M6.2 Scaling: 1, 2, 4 and 8 workers, sleeping and CPU-heavy tests reported separately
+- [ ] M6.3 Scheduling: arrival order against longest-first, median of 20 runs
+- [ ] M6.4 Flake detection: rerun budgets 1, 3, 5 and 10; precision, recall and extra compute
+- [ ] M6.5 Crash safety: 1,000 runs with workers killed at random; lost results, duplicate executions,
+  recovery time p50 and p99
+- [ ] M6.6 README table of the measured numbers, weak results included
 ## M7 Wave 3: A cache, B MCP tools, C Kubernetes and demo limits (helpers)
 ## M8 Public demo and final README
 

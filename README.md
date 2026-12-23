@@ -43,6 +43,17 @@ set this before starting the coordinator:
 export FLAKEFLEET_DATABASE_URL='postgres://flakefleet:flakefleet@127.0.0.1:5433/flakefleet?sslmode=disable'
 ```
 
+## Experiments
+
+`ff bench` measures the system and writes a results file under `results/`, which records the
+machine and the number of repetitions. The queue experiment times claims against PostgreSQL:
+
+```sh
+docker compose up -d --wait
+export FLAKEFLEET_DATABASE_URL='postgres://flakefleet:flakefleet@127.0.0.1:5433/flakefleet?sslmode=disable'
+bin/ff bench queue -note 'say here where the database runs'
+```
+
 ## Development
 
 Needs Go 1.26 or newer.

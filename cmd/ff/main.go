@@ -1,6 +1,7 @@
-// Command ff submits a suite to the coordinator and follows the run.
+// Command ff submits a suite to the coordinator and follows the run, and runs
+// the experiments (ff bench).
 //
-// It exits 0 when no test failed, 1 when a test failed or timed out, and 2 when
+// ff run exits 0 when no test failed, 1 when a test failed or timed out, and 2 when
 // the run could not be followed to the end.
 package main
 
@@ -27,7 +28,7 @@ const (
 	exitError  = 2
 )
 
-const usage = "usage: ff run [-api URL] [-wait duration] <suite>"
+const usage = "usage: ff run [-api URL] [-wait duration] <suite>\n       ff bench queue [flags]"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -37,6 +38,9 @@ func main() {
 }
 
 func command(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "bench" {
+		return bench(ctx, args[1:], stdout, stderr)
+	}
 	if len(args) == 0 || args[0] != "run" {
 		_, _ = fmt.Fprintln(stderr, usage)
 		return exitError

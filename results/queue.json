@@ -1,0 +1,48 @@
+{
+  "experiment": "queue",
+  "recorded": "2026-12-23T03:38:40Z",
+  "command": "ff bench queue -claimers 1,8,32 -shards 2000 -reps 5 -note \"PostgreSQL ran in Docker Desktop on the same machine.\"",
+  "machine": {
+    "os": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3 Pro",
+    "cpus": 11,
+    "go": "go1.26.4"
+  },
+  "repetitions": 5,
+  "notes": [
+    "Latency of Store.Claim, one transaction that leases a shard of 10 tests, with 2000 shards queued at the start of each repetition.",
+    "Claimers call the store directly, so gRPC is not included. Each has its own connection, opened beforehand.",
+    "Every repetition uses a new schema, analyzed after it is filled. PostgreSQL 18.7.",
+    "PostgreSQL ran in Docker Desktop on the same machine."
+  ],
+  "results": [
+    {
+      "claimers": 1,
+      "claims": 10000,
+      "p50_ms": 1.364,
+      "p99_ms": 4.472,
+      "p99_min_ms": 3.896,
+      "p99_max_ms": 5.444,
+      "claims_per_second": 625
+    },
+    {
+      "claimers": 8,
+      "claims": 10000,
+      "p50_ms": 4.13,
+      "p99_ms": 9.206,
+      "p99_min_ms": 6.745,
+      "p99_max_ms": 11.073,
+      "claims_per_second": 1817
+    },
+    {
+      "claimers": 32,
+      "claims": 10000,
+      "p50_ms": 9.615,
+      "p99_ms": 32.894,
+      "p99_min_ms": 22.916,
+      "p99_max_ms": 73.157,
+      "claims_per_second": 2970
+    }
+  ]
+}
