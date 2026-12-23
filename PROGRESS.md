@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M6.6
+**Next step:** list the M7 steps, then do the first (M6 is done once CI passes)
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -52,7 +52,7 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
 - [x] M6.4 Flake detection: rerun budgets 1, 3, 5 and 10; precision, recall and extra compute
 - [x] M6.5 Crash safety: 1,000 runs with workers killed at random; lost results, duplicate executions,
   recovery time p50 and p99
-- [ ] M6.6 README table of the measured numbers, weak results included
+- [x] M6.6 README table of the measured numbers, weak results included
 ## M7 Wave 3: A cache, B MCP tools, C Kubernetes and demo limits (helpers)
 ## M8 Public demo and final README
 
