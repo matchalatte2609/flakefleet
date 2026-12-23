@@ -5,9 +5,4 @@ package deps
 import (
 	// Blank imports on purpose: they stop go mod tidy from dropping these modules.
 	_ "github.com/modelcontextprotocol/go-sdk/mcp"
-	_ "github.com/prometheus/client_golang/prometheus"
-	_ "github.com/prometheus/client_golang/prometheus/promhttp"
-	_ "go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
-	_ "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
-	_ "go.opentelemetry.io/otel/sdk/trace"
 )

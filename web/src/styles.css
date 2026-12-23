@@ -91,3 +91,145 @@ ul {
 .TIMED_OUT {
   --state: #9333ea;
 }
+
+.timeline-head,
+.legend,
+.legend li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.legend {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.legend li {
+  gap: 0.3rem;
+}
+
+.swatch,
+.bar {
+  box-sizing: border-box;
+  border: 0;
+  background: var(--bar);
+  color: #fff;
+  font-size: 0.65rem;
+  line-height: 1;
+  overflow: hidden;
+}
+
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 0.8rem;
+  border-radius: 2px;
+}
+
+/* Chosen to stay apart under colour blindness, unlike the grid's green and red. */
+.swatch.PASSED,
+.bar.PASSED {
+  --bar: #0d9488;
+}
+.swatch.FAILED,
+.bar.FAILED {
+  --bar: #dc2626;
+}
+.swatch.TIMED_OUT,
+.bar.TIMED_OUT {
+  --bar: #9333ea;
+}
+
+.swatch.rerun,
+.bar.rerun {
+  background-image: repeating-linear-gradient(45deg, transparent 0 3px, rgb(255 255 255 / 0.55) 3px 5px);
+}
+
+.lanes {
+  overflow-x: auto;
+}
+
+.track-area {
+  min-width: 100%;
+}
+
+.lane {
+  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  padding: 0.25rem 0;
+}
+
+.lane-name {
+  font-size: 0.8rem;
+}
+
+/* The name stays in view while the lanes are scrolled sideways. */
+.lane-name span {
+  position: sticky;
+  left: 0;
+}
+
+.track {
+  position: relative;
+  height: 1.1rem;
+  margin-top: 2px;
+}
+
+.bar {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  /* The shortest test must still be seen and pointed at. */
+  min-width: 3px;
+  padding: 0;
+  border-radius: 3px;
+  /* Separates neighbours without taking width from them. */
+  box-shadow: inset -1px 0 Canvas;
+  cursor: pointer;
+}
+
+.bar:hover,
+.bar:focus-visible {
+  outline: 2px solid CanvasText;
+  z-index: 1;
+}
+
+.axis {
+  position: relative;
+  height: 1.4rem;
+  overflow: hidden;
+  border-top: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  font-size: 0.7rem;
+  opacity: 0.7;
+}
+
+.axis span {
+  position: absolute;
+  top: 0.2rem;
+  white-space: nowrap;
+}
+
+.picked {
+  min-height: 2.4em;
+  font-size: 0.85rem;
+}
+
+.table-scroll {
+  max-height: 24rem;
+  overflow: auto;
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 0.15rem 0.6rem;
+  text-align: left;
+}

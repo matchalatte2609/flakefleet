@@ -28,6 +28,20 @@ export interface TestEvent {
   at: string;
 }
 
+export type Outcome = "PASSED" | "FAILED" | "TIMED_OUT";
+
+// One recorded execution of one test, on the run's timeline.
+export interface Execution {
+  test_id: string;
+  name: string;
+  worker: string;
+  attempt: number;
+  execution: number;
+  outcome: Outcome;
+  start_ms: number;
+  duration_ms: number;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -55,6 +69,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const getRun = (id: string) => request<Run>(runPath(id), { cache: "no-store" });
+
+export const getTimeline = async (id: string) =>
+  (await request<{ executions: Execution[] }>(`${runPath(id)}/timeline`, { cache: "no-store" })).executions;
 
 export const getSuites = async () => (await request<{ suites: Suite[] }>("/api/suites")).suites;
 

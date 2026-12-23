@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -34,8 +35,8 @@ type Server struct {
 
 	// order keeps the events of a test in the order its changes happened. A
 	// report can requeue a test that another worker claims at once, so a report
-	// holds the read side from before it records until it has published, and a
-	// claim takes the write side to publish.
+	// holds the read side from before it records until it has published, as
+	// ExpireLeases does, and a claim takes the write side to publish.
 	order sync.RWMutex
 }
 
@@ -136,6 +137,23 @@ func (s *Server) Report(ctx context.Context, req *pb.ReportRequest) (*pb.ReportR
 	}
 	s.events.Publish(ctx, events...)
 	return resp, nil
+}
+
+// ExpireLeases takes back the leases that have run out and publishes what that
+// did to their tests. The coordinator calls it from a timer.
+func (s *Server) ExpireLeases(ctx context.Context) error {
+	s.order.RLock()
+	defer s.order.RUnlock()
+	tests, err := s.queue.ExpireLeases(ctx)
+	if err != nil {
+		return fmt.Errorf("expire leases: %w", err)
+	}
+	events := make([]core.Event, len(tests))
+	for i, t := range tests {
+		events[i] = core.Event{RunID: t.RunID, TestID: t.ID, State: t.State, Worker: t.Worker, At: s.clock.Now()}
+	}
+	s.events.Publish(ctx, events...)
+	return nil
 }
 
 var outcomes = map[pb.Outcome]core.Outcome{

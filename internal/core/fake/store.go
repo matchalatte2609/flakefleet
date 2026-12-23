@@ -50,6 +50,8 @@ type shard struct {
 	attempt int64
 	held    bool
 	expires time.Time
+	// expiries counts the leases that have expired.
+	expiries int
 	// recorded holds the (attempt, test) pairs that already have a result.
 	recorded map[recordKey]bool
 }
@@ -228,20 +230,25 @@ func (s *Store) ExpireLeases(context.Context) ([]core.TestStatus, error) {
 	defer s.mu.Unlock()
 
 	now := s.clock.Now()
-	var requeued []core.TestStatus
+	var moved []core.TestStatus
 	for _, sh := range s.shards {
 		if !sh.held || now.Before(sh.expires) {
 			continue
 		}
 		sh.held = false
+		sh.expiries++
+		next := core.StateQueued
+		if sh.expiries >= core.MaxExpiries {
+			next = core.StateFailed
+		}
 		for _, t := range sh.tests {
 			if t.status.State == core.StateLeased {
-				t.status.State = core.StateQueued
-				requeued = append(requeued, t.status)
+				t.status.State = next
+				moved = append(moved, t.status)
 			}
 		}
 	}
-	return requeued, nil
+	return moved, nil
 }
 
 // Run implements core.Runs.

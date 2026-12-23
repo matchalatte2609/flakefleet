@@ -93,7 +93,8 @@ func (s *server) work(id core.WorkerID, pace time.Duration) {
 			// Between half and one and a half times pace, the same for every run.
 			h := fnv.New32a()
 			_, _ = h.Write([]byte(t.Name))
-			if !wait(pace/2 + pace*time.Duration(h.Sum32()%100)/100) {
+			takes := pace/2 + pace*time.Duration(h.Sum32()%100)/100
+			if !wait(takes) {
 				return
 			}
 			outcome, err := s.outcome(t)
@@ -101,7 +102,7 @@ func (s *server) work(id core.WorkerID, pace time.Duration) {
 				slog.Error("fake worker", "error", err)
 				return
 			}
-			recorded, err := s.store.Record(s.ctx, lease, []core.Result{{TestID: t.ID, Outcome: outcome}})
+			recorded, err := s.store.Record(s.ctx, lease, []core.Result{{TestID: t.ID, Outcome: outcome, Duration: takes}})
 			if err != nil {
 				slog.Error("fake worker", "error", err)
 				return

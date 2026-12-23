@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react
 
 import { createRun, getSuites, type Suite, type TestState } from "./api";
 import { followRun, type Connection, type LiveRun } from "./live";
+import { Timeline } from "./Timeline";
 
 const states: TestState[] = ["QUEUED", "LEASED", "PASSED", "FLAKY", "FAILED", "TIMED_OUT"];
 
@@ -125,6 +126,8 @@ function RunView({ id }: { id: string }) {
               </li>
             ))}
           </ul>
+          <Timeline id={id} finished={connection === "finished"} tests={tests} />
+          <h3>Tests</h3>
           <ul className="grid">
             {tests.map((test) => (
               <li key={test.id} className={test.state} data-id={test.id} data-state={test.state}>

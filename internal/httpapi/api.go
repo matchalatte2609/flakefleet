@@ -11,6 +11,8 @@ import (
 	"slices"
 	"time"
 
+	"go.opentelemetry.io/otel/propagation"
+
 	"github.com/matchalatte2609/flakefleet/internal/core"
 )
 
@@ -114,6 +116,7 @@ func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int, option
 	mux.HandleFunc("GET /api/suites", a.listSuites)
 	mux.HandleFunc("POST /api/runs", a.create)
 	mux.HandleFunc("GET /api/runs/{id}", a.get)
+	mux.HandleFunc("GET /api/runs/{id}/timeline", a.timeline)
 	if a.events != nil {
 		mux.HandleFunc("GET /api/runs/{id}/events", a.stream)
 	}
@@ -144,11 +147,15 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		writeFailure(w, err)
 		return
 	}
+	// Workers continue the trace of this request. It stays empty when there is none.
+	trace := propagation.MapCarrier{}
+	propagation.TraceContext{}.Inject(r.Context(), trace)
 	run, err := a.runs.CreateRun(r.Context(), core.RunSpec{
 		Binary: suite.Binary,
 		// A sharder may reorder what it is given, and the suite is shared.
 		Shards:      a.sharder(slices.Clone(suite.Tests), durations),
 		RerunBudget: a.rerunBudget,
+		TraceParent: trace.Get("traceparent"),
 	})
 	if err != nil {
 		writeFailure(w, err)

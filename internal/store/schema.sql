@@ -27,6 +27,10 @@ CREATE TABLE IF NOT EXISTS shards (
     CHECK (NOT held OR expires IS NOT NULL)
 );
 
+-- How many of the shard's leases have expired. At core.MaxExpiries the shard is
+-- given up.
+ALTER TABLE shards ADD COLUMN IF NOT EXISTS expiries integer NOT NULL DEFAULT 0;
+
 CREATE INDEX IF NOT EXISTS shards_claimable ON shards (id) WHERE claimable;
 CREATE INDEX IF NOT EXISTS shards_held ON shards (expires) WHERE held;
 

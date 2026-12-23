@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M5-A, M5-B and M5-C, built by three helpers at once
+**Next step:** M5.1
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -36,15 +36,19 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
 ## M5 Wave 2: A recovery, B flake detection, C telemetry (helpers)
 - [x] M5.0 Shared groundwork (main agent): worker heartbeats, the run's trace passed to workers, past test
   durations in `core.Runs`, and a pluggable `core.Sharder` in the API
-- [ ] M5-A (`store`, `sched`, `rpc`) Expire leases and publish what goes back to `QUEUED` under `rpc`'s read
+- [x] M5-A (`store`, `sched`, `rpc`) Expire leases and publish what goes back to `QUEUED` under `rpc`'s read
   lock; limit how often a shard is requeued, after which tests without a result become `FAILED`; a
   longest-first `core.Sharder`
-- [ ] M5-B (`flake`, `corpus`) Rerun and history detectors; 200 sample tests with an answer key that the
+- [x] M5-B (`flake`, `corpus`) Rerun and history detectors; 200 sample tests with an answer key that the
   detector cannot read. `corpus/testdata/shop` stays at 40, which the end-to-end test counts on
-- [ ] M5-C (`telemetry`, `httpapi`, `web`, `deploy`) Metrics and traces as wrappers around the `core`
+- [x] M5-C (`telemetry`, `httpapi`, `web`, `deploy`) Metrics and traces as wrappers around the `core`
   interfaces and gRPC, so no other lane's files change; `httpapi` sets `RunSpec.TraceParent`; worker timeline
 - [ ] M5.1 Join in `cmd/` (main agent): expiry timer, sharder, detector, telemetry. Check that a killed
   worker's tests finish elsewhere, a late result is rejected, and one trace covers submit to result
+  To wire (M5.1): `server.ExpireLeases` on a 1 to 2 s timer; `httpapi.WithSharder(sched.LongestFirst)`;
+  `flake.History{}` as the detector; `telemetry` in both programs (see `internal/telemetry/doc.go`);
+  `make build` for the four new suites in `corpus.Suites()`. Also measure the timeline against PostgreSQL:
+  it loads each test's executions, output included, every 2 s.
 ## M6 Experiments and results
 ## M7 Wave 3: A cache, B MCP tools, C Kubernetes and demo limits (helpers)
 ## M8 Public demo and final README
@@ -73,3 +77,9 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
 - M4.3: `rpc` keeps each test's events in order with a lock. M5-A must publish the events of
   `ExpireLeases` under its read side. The coordinator keeps every event in memory until it stops, so the
   public demo (M7-C or M8) needs a bound.
+- M5-A: tests with no known duration are claimed first. Ten expired leases at 15 s is 150 s, longer than
+  the public demo's 60 s cap (M7-C). Batches of 10 put the 10 longest tests together, so M6 must measure
+  longest-first before claiming a gain.
+- M5-B: `History` reruns as `Rerun` does, and keeps a test `FLAKY` once it has passed and failed at a hash.
+  M6's rerun-budget comparison needs `Rerun` or a fresh database each time.
+- M5-C: `/metrics` shares the API port with no authentication; the public demo must block it (M7-C or M8).

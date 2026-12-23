@@ -2,6 +2,7 @@ package rpc_test
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -220,5 +221,99 @@ func TestRequeueIsPublishedBeforeTheNextClaim(t *testing.T) {
 		if got := <-ch; got.State != want {
 			t.Errorf("event = %+v, want %s", got, want)
 		}
+	}
+}
+
+// slowExpire holds ExpireLeases back after it has requeued the tests.
+type slowExpire struct {
+	slowRecord
+	err error
+}
+
+func (s slowExpire) Record(ctx context.Context, lease core.Lease, results []core.Result) ([]core.Recorded, error) {
+	return s.Store.Record(ctx, lease, results)
+}
+
+func (s slowExpire) ExpireLeases(ctx context.Context) ([]core.TestStatus, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	tests, err := s.Store.ExpireLeases(ctx)
+	s.recorded <- struct{}{}
+	<-s.release
+	return tests, err
+}
+
+// The tests that an expiry requeues must show QUEUED before the LEASED of the
+// claim that takes them next.
+func TestExpiryIsPublishedBeforeTheNextClaim(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	clock := core.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	store := slowExpire{slowRecord: slowRecord{
+		Store:    fake.NewStore(clock, nil),
+		recorded: make(chan struct{}, 1), claimed: make(chan struct{}, 2), release: make(chan struct{}),
+	}}
+	events := fake.NewEvents()
+	server := rpc.NewServer(store, events, clock, rpc.Config{LeaseTTL: 15 * time.Second})
+
+	run, err := store.CreateRun(ctx, core.RunSpec{
+		Binary: core.Binary{Path: "sample.test", Hash: "hash-1"},
+		Shards: [][]core.Test{{{Name: "TestA"}}},
+	})
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	if _, err := server.Claim(ctx, &pb.ClaimRequest{WorkerId: "w1"}); err != nil {
+		t.Fatalf("Claim: %v", err)
+	}
+	<-store.claimed
+	clock.Advance(15 * time.Second)
+
+	expired := make(chan error, 1)
+	go func() { expired <- server.ExpireLeases(ctx) }()
+	<-store.recorded
+
+	claimed := make(chan error, 1)
+	go func() {
+		_, err := server.Claim(ctx, &pb.ClaimRequest{WorkerId: "w2"})
+		claimed <- err
+	}()
+	<-store.claimed
+	// Gives a claim that does not wait the time to publish too early.
+	select {
+	case err := <-claimed:
+		t.Errorf("the claim finished before the expiry had published: %v", err)
+		claimed <- err
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(store.release)
+	for _, done := range []chan error{expired, claimed} {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ch, err := events.Subscribe(ctx, run.ID, 0)
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	for _, want := range []core.Event{
+		{State: core.StateLeased, Worker: "w1"},
+		{State: core.StateQueued, Worker: "w1"},
+		{State: core.StateLeased, Worker: "w2"},
+	} {
+		got := <-ch
+		if got.State != want.State || got.Worker != want.Worker || got.RunID != run.ID || got.TestID == "" {
+			t.Errorf("event = %+v, want %s from %s", got, want.State, want.Worker)
+		}
+	}
+}
+
+func TestExpireLeasesReturnsTheQueuesError(t *testing.T) {
+	broken := errors.New("broken")
+	server := rpc.NewServer(slowExpire{err: broken}, fake.NewEvents(), core.SystemClock{}, rpc.Config{})
+	if err := server.ExpireLeases(context.Background()); !errors.Is(err, broken) {
+		t.Errorf("ExpireLeases = %v, want %v", err, broken)
 	}
 }

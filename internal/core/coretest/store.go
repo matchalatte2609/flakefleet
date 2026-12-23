@@ -118,6 +118,9 @@ func TestStore(t *testing.T, newStore NewStore) {
 		"trace parent reaches claims": traceParent,
 		"concurrent claims":           concurrentClaims,
 		"part done shard is requeued": partDone,
+		"given up after expiries":     givenUp,
+		"only expiries count":         onlyExpiriesCount,
+		"given up with a rerun due":   givenUpWithRerunDue,
 	}
 	for name, run := range cases {
 		t.Run(name, func(t *testing.T) { run(setup(t, newStore)) })
@@ -279,6 +282,120 @@ func partDone(f fixture) {
 	if !slices.Equal(names(again.Tests), []string{"TestB"}) {
 		f.t.Errorf("requeued shard holds %v, want [TestB]", names(again.Tests))
 	}
+}
+
+// lapse lets every lease run out and returns what ExpireLeases moved.
+func (f fixture) lapse() []core.TestStatus {
+	f.t.Helper()
+	f.clock.Advance(ttl)
+	return f.expire()
+}
+
+// states maps each name in tests to its state.
+func states(tests []core.TestStatus) map[string]core.TestState {
+	out := map[string]core.TestState{}
+	for _, t := range tests {
+		out[t.Name] = t.State
+	}
+	return out
+}
+
+func (f fixture) wantStates(got []core.TestStatus, want map[string]core.TestState) {
+	f.t.Helper()
+	if len(got) != len(want) || !maps.Equal(states(got), want) {
+		f.t.Fatalf("tests = %+v, want %v", got, want)
+	}
+}
+
+// expireTimes claims and abandons the next shard n times, expecting its tests
+// to be queued again each time.
+func (f fixture) expireTimes(n int) {
+	f.t.Helper()
+	for range n {
+		shard, _ := f.claim("doomed")
+		got := f.lapse()
+		if len(got) != len(shard.Tests) {
+			f.t.Fatalf("ExpireLeases = %+v, want the %d claimed tests", got, len(shard.Tests))
+		}
+		for _, s := range got {
+			if s.State != core.StateQueued || s.Worker != "doomed" {
+				f.t.Fatalf("ExpireLeases = %+v, want QUEUED from doomed", got)
+			}
+		}
+	}
+}
+
+func givenUp(f fixture) {
+	run := f.create(5, []string{"TestA", "TestB"}, []string{"TestC"})
+	f.expireTimes(core.MaxExpiries - 1)
+
+	// The last lease gets one result before it expires.
+	shard, lease := f.claim("w1")
+	f.record(lease, shard.Tests[0].ID, core.OutcomePassed, core.ReceiptRecorded, core.StatePassed)
+	f.wantStates(f.lapse(), map[string]core.TestState{"TestB": core.StateFailed})
+
+	lost := shard.Tests[1].ID
+	f.record(lease, lost, core.OutcomePassed, core.ReceiptStale, core.StateFailed)
+	if got, err := f.store.Executions(f.ctx, lost); err != nil || len(got) != 0 {
+		f.t.Errorf("Executions of a test given up = %+v, %v, want none", got, err)
+	}
+
+	// The count belongs to the shard, so the other one starts from zero.
+	f.expireTimes(1)
+	other, otherLease := f.claim("w2")
+	if !slices.Equal(names(other.Tests), []string{"TestC"}) {
+		f.t.Fatalf("claimed %v, want [TestC]", names(other.Tests))
+	}
+	f.record(otherLease, other.Tests[0].ID, core.OutcomePassed, core.ReceiptRecorded, core.StatePassed)
+	f.noWork()
+	if got := f.lapse(); len(got) != 0 {
+		f.t.Errorf("ExpireLeases with nothing held = %+v", got)
+	}
+	tests, err := f.store.Tests(f.ctx, run.ID)
+	if err != nil {
+		f.t.Fatalf("Tests: %v", err)
+	}
+	f.wantStates(tests, map[string]core.TestState{
+		"TestA": core.StatePassed, "TestB": core.StateFailed, "TestC": core.StatePassed,
+	})
+}
+
+func onlyExpiriesCount(f fixture) {
+	f.create(2*core.MaxExpiries, []string{"TestA"})
+	// More claims and reruns than the shard is allowed expiries.
+	for range core.MaxExpiries + 1 {
+		shard, lease := f.claim("w1")
+		f.record(lease, shard.Tests[0].ID, core.OutcomeFailed, core.ReceiptRecorded, core.StateQueued)
+	}
+	// Heartbeats neither count nor start the count again.
+	for range core.MaxExpiries - 1 {
+		_, lease := f.claim("w1")
+		if _, err := f.store.Heartbeat(f.ctx, lease, ttl); err != nil {
+			f.t.Fatalf("Heartbeat: %v", err)
+		}
+		f.wantStates(f.lapse(), map[string]core.TestState{"TestA": core.StateQueued})
+	}
+	f.claim("w1")
+	f.wantStates(f.lapse(), map[string]core.TestState{"TestA": core.StateFailed})
+	f.noWork()
+}
+
+func givenUpWithRerunDue(f fixture) {
+	f.create(5, []string{"TestA", "TestB"})
+	f.expireTimes(core.MaxExpiries - 1)
+
+	shard, lease := f.claim("w1")
+	f.record(lease, shard.Tests[0].ID, core.OutcomeFailed, core.ReceiptRecorded, core.StateQueued)
+	// TestA has reported, so it keeps its rerun. TestB never has.
+	f.wantStates(f.lapse(), map[string]core.TestState{"TestB": core.StateFailed})
+
+	again, _ := f.claim("w2")
+	if !slices.Equal(names(again.Tests), []string{"TestA"}) {
+		f.t.Fatalf("claimed %v, want [TestA]", names(again.Tests))
+	}
+	// The shard has no expiries left.
+	f.wantStates(f.lapse(), map[string]core.TestState{"TestA": core.StateFailed})
+	f.noWork()
 }
 
 func unknownIDs(f fixture) {

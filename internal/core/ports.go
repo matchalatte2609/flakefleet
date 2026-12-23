@@ -16,6 +16,9 @@ var (
 	ErrNotFound = errors.New("not found")
 )
 
+// MaxExpiries is how many expired leases a shard is given before it is given up.
+const MaxExpiries = 10
+
 // RunSpec describes a run to create.
 type RunSpec struct {
 	Binary Binary
@@ -115,8 +118,10 @@ type Queue interface {
 	// call with ErrNotFound.
 	Record(ctx context.Context, lease Lease, results []Result) ([]Recorded, error)
 
-	// ExpireLeases requeues every shard whose lease has expired and returns the
-	// tests that went from LEASED back to QUEUED.
+	// ExpireLeases takes back every lease that has expired and returns the tests
+	// it moved out of LEASED, with their new state. They go back to QUEUED,
+	// except that once a shard's leases have expired MaxExpiries times its tests
+	// without a result become FAILED, so that a shard nothing can run ends.
 	ExpireLeases(ctx context.Context) ([]TestStatus, error)
 }
 

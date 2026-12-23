@@ -295,7 +295,7 @@ func outcomes(ctx context.Context, q querier, sql string, args ...any) ([]core.O
 
 // ExpireLeases implements core.Queue.
 func (s *Store) ExpireLeases(ctx context.Context) ([]core.TestStatus, error) {
-	var requeued []core.TestStatus
+	var moved []core.TestStatus
 	err := inTx(ctx, s.pool, func(tx pgx.Tx) error {
 		// Locking in id order keeps two callers from deadlocking. After a wait,
 		// a shard whose lease was renewed or ended meanwhile is left out.
@@ -312,23 +312,30 @@ func (s *Store) ExpireLeases(ctx context.Context) ([]core.TestStatus, error) {
 			return err
 		}
 
+		if _, err := tx.Exec(ctx,
+			`UPDATE shards SET held = false, expiries = expiries + 1 WHERE id = ANY($1)`, expired); err != nil {
+			return err
+		}
+		// Only a LEASED test is without a result: one that is QUEUED for a rerun
+		// has reported, and stays queued even when its shard is given up.
 		rows, err = tx.Query(ctx, `
-			WITH requeued AS (
-				UPDATE tests SET state = $2
-				WHERE shard_id = ANY($1) AND state = $3
-				RETURNING id, shard_id, run_id, name, state, worker
+			WITH moved AS (
+				UPDATE tests SET state = CASE WHEN shards.expiries >= $2 THEN $3 ELSE $4 END
+				FROM shards
+				WHERE shards.id = tests.shard_id AND tests.shard_id = ANY($1) AND tests.state = $5
+				RETURNING tests.id, tests.shard_id, tests.run_id, tests.name, tests.state, tests.worker
 			)
-			SELECT id, run_id, name, state, worker FROM requeued ORDER BY shard_id, id`,
-			expired, core.StateQueued, core.StateLeased)
+			SELECT id, run_id, name, state, worker FROM moved ORDER BY shard_id, id`,
+			expired, core.MaxExpiries, core.StateFailed, core.StateQueued, core.StateLeased)
 		if err != nil {
 			return err
 		}
-		requeued, err = pgx.AppendRows(requeued, rows, scanStatus)
+		moved, err = pgx.AppendRows(moved, rows, scanStatus)
 		if err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `
-			UPDATE shards SET held = false, claimable = EXISTS (
+			UPDATE shards SET claimable = EXISTS (
 				SELECT 1 FROM tests WHERE tests.shard_id = shards.id AND tests.state = $2)
 			WHERE id = ANY($1)`, expired, core.StateQueued)
 		return err
@@ -336,5 +343,5 @@ func (s *Store) ExpireLeases(ctx context.Context) ([]core.TestStatus, error) {
 	if err != nil {
 		return nil, fmt.Errorf("expire leases: %w", err)
 	}
-	return requeued, nil
+	return moved, nil
 }
