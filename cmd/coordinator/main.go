@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -22,11 +23,17 @@ import (
 
 	"github.com/matchalatte2609/flakefleet/internal/core"
 	"github.com/matchalatte2609/flakefleet/internal/core/fake"
+	"github.com/matchalatte2609/flakefleet/internal/flake"
 	"github.com/matchalatte2609/flakefleet/internal/httpapi"
 	"github.com/matchalatte2609/flakefleet/internal/rpc"
+	"github.com/matchalatte2609/flakefleet/internal/sched"
 	"github.com/matchalatte2609/flakefleet/internal/store"
+	"github.com/matchalatte2609/flakefleet/internal/telemetry"
 	pb "github.com/matchalatte2609/flakefleet/proto/flakefleet/v1"
 )
+
+// expiryInterval is how often expired leases are looked for.
+const expiryInterval = time.Second
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -45,6 +52,7 @@ func run(ctx context.Context) error {
 	// The environment variable keeps a password out of the process list.
 	database := flag.String("database", "",
 		"PostgreSQL URL; defaults to $FLAKEFLEET_DATABASE_URL, and with neither, runs are kept in memory")
+	otlp := flag.String("otlp", "", "OTLP gRPC receiver for traces, as host:port or URL; none by default")
 	paths := map[string]string{}
 	flag.Func("suite", "name=path of a compiled test binary (repeatable)", func(v string) error {
 		name, path, ok := strings.Cut(v, "=")
@@ -69,17 +77,29 @@ func run(ctx context.Context) error {
 		slog.Info("loaded suite", "name", name, "tests", len(suite.Tests))
 	}
 
+	tel, err := telemetry.New(ctx, telemetry.Config{Service: "flakefleet-coordinator", Endpoint: *otlp})
+	if err != nil {
+		return err
+	}
+	// Deferred first, so that it runs once everything that makes spans has stopped.
+	defer func() {
+		flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := tel.Shutdown(flush); err != nil {
+			slog.Warn("send the last traces", "error", err)
+		}
+	}()
+
 	clock := core.SystemClock{}
-	detector := core.DetectorFunc(
-		func(current, _ []core.Outcome, budget int) core.TestState { return core.Decide(current, budget) })
 	if *database == "" {
 		*database = os.Getenv("FLAKEFLEET_DATABASE_URL")
 	}
-	runs, closeStore, err := openStore(ctx, *database, clock, detector)
+	stored, closeStore, err := openStore(ctx, *database, clock, flake.History{})
 	if err != nil {
 		return err
 	}
 	defer closeStore()
+	runs := tel.Store(stored)
 
 	grpcListener, err := net.Listen("tcp", *grpcAddr)
 	if err != nil {
@@ -90,14 +110,23 @@ func run(ctx context.Context) error {
 		return err
 	}
 	events := fake.NewEvents()
-	grpcServer := grpc.NewServer()
-	pb.RegisterCoordinatorServiceServer(grpcServer, rpc.NewServer(runs, events, clock,
-		rpc.Config{LeaseTTL: 15 * time.Second, RetryAfter: 500 * time.Millisecond}))
+	grpcServer := grpc.NewServer(tel.ServerOption())
+	coordinator := rpc.NewServer(runs, events, clock,
+		rpc.Config{LeaseTTL: 15 * time.Second, RetryAfter: 500 * time.Millisecond})
+	pb.RegisterCoordinatorServiceServer(grpcServer, coordinator)
 	httpServer := &http.Server{
-		Handler: httpapi.NewHandler(runs, suites, core.DefaultRerunBudget,
-			httpapi.WithEvents(events), httpapi.WithShutdown(ctx)),
+		// Also serves GET /metrics, which has no authentication either.
+		Handler: tel.HTTP(httpapi.NewHandler(runs, suites, core.DefaultRerunBudget,
+			httpapi.WithEvents(events), httpapi.WithShutdown(ctx), httpapi.WithSharder(sched.LongestFirst))),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+
+	// Stopped and waited for before the store is closed.
+	expiryCtx, stopExpiry := context.WithCancel(ctx)
+	var expiry sync.WaitGroup
+	defer expiry.Wait()
+	defer stopExpiry()
+	expiry.Go(func() { expireLeases(expiryCtx, coordinator, clock) })
 
 	failed := make(chan error, 2)
 	go func() { failed <- grpcServer.Serve(grpcListener) }()
@@ -113,6 +142,21 @@ func run(ctx context.Context) error {
 	defer cancel()
 	grpcServer.Stop()
 	return errors.Join(err, httpServer.Shutdown(shutdownCtx))
+}
+
+// expireLeases takes back the leases of workers that stopped sending heartbeats,
+// until ctx ends.
+func expireLeases(ctx context.Context, server *rpc.Server, clock core.Clock) {
+	for {
+		select {
+		case <-clock.After(expiryInterval):
+		case <-ctx.Done():
+			return
+		}
+		if err := server.ExpireLeases(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("could not expire leases", "error", err)
+		}
+	}
 }
 
 // openStore returns the PostgreSQL store at url, or one in memory if url is

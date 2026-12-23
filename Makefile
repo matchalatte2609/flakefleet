@@ -19,7 +19,9 @@ check-db:
 build:
 	go build -o bin/ ./cmd/...
 	go test -c -o bin/smoke.test ./cmd/ff/testdata/smoke
-	go test -c -o bin/shop.test ./corpus/testdata/shop
+	for suite in shop library booking courier ledger; do \
+		go test -c -o bin/$$suite.test ./corpus/testdata/$$suite || exit 1; \
+	done
 
 # Regenerates the Go code from proto/. The generated files are committed.
 proto:

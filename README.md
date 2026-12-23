@@ -4,7 +4,8 @@ A Go service that splits a test suite across a fleet of workers, survives worker
 mid-run, and separates flaky tests from real failures.
 
 **Status:** early development. A coordinator and several workers run a suite end to end, and a
-web page shows it live. Surviving dead workers and detecting flaky tests are not finished. See
+web page shows it live. A dead worker's tests move to another worker, and tests that both pass
+and fail are reported as flaky. How well that works has not been measured yet. See
 [PLAN.md](PLAN.md) for the design and [PROGRESS.md](PROGRESS.md) for where the build is.
 
 ## Try it
@@ -24,6 +25,16 @@ bin/coordinator -test-timeout 5s -suite shop=bin/shop.test   # terminal 1
 bin/worker -parallel 4                                       # terminal 2
 bin/ff run shop                                              # terminal 3
 ```
+
+`make build` also builds four more suites of 40 (`library`, `booking`, `courier`, `ledger`);
+give the coordinator one `-suite name=bin/name.test` for each that you want.
+
+### Metrics and traces
+
+The coordinator serves Prometheus metrics at `/metrics` on the API port, with no
+authentication. A worker serves its own with `-metrics 127.0.0.1:9100`. Give both programs
+`-otlp host:port` to send traces to an OTLP gRPC receiver; one trace then follows a run from
+the request that submits it to each recorded result.
 
 Results are kept in memory. To keep them in PostgreSQL, start the database (see below) and
 set this before starting the coordinator:

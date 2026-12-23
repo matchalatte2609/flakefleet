@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M5.1
+**Next step:** list the M6 steps, then do the first (M5 is done once CI passes)
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -43,12 +43,8 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
   detector cannot read. `corpus/testdata/shop` stays at 40, which the end-to-end test counts on
 - [x] M5-C (`telemetry`, `httpapi`, `web`, `deploy`) Metrics and traces as wrappers around the `core`
   interfaces and gRPC, so no other lane's files change; `httpapi` sets `RunSpec.TraceParent`; worker timeline
-- [ ] M5.1 Join in `cmd/` (main agent): expiry timer, sharder, detector, telemetry. Check that a killed
+- [x] M5.1 Join in `cmd/` (main agent): expiry timer, sharder, detector, telemetry. Check that a killed
   worker's tests finish elsewhere, a late result is rejected, and one trace covers submit to result
-  To wire (M5.1): `server.ExpireLeases` on a 1 to 2 s timer; `httpapi.WithSharder(sched.LongestFirst)`;
-  `flake.History{}` as the detector; `telemetry` in both programs (see `internal/telemetry/doc.go`);
-  `make build` for the four new suites in `corpus.Suites()`. Also measure the timeline against PostgreSQL:
-  it loads each test's executions, output included, every 2 s.
 ## M6 Experiments and results
 ## M7 Wave 3: A cache, B MCP tools, C Kubernetes and demo limits (helpers)
 ## M8 Public demo and final README
@@ -83,3 +79,7 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
 - M5-B: `History` reruns as `Rerun` does, and keeps a test `FLAKY` once it has passed and failed at a hash.
   M6's rerun-budget comparison needs `Rerun` or a fresh database each time.
 - M5-C: `/metrics` shares the API port with no authentication; the public demo must block it (M7-C or M8).
+- M5.1: a worker killed with SIGKILL cannot stop the tests it was running; they end on their own, at the
+  latest 30 s after their time limit. The one-trace check across real processes was done by hand; the
+  automated one (`internal/telemetry`) runs in one process. All 200 samples took 34 s on 4 workers of 4,
+  and the timeline took about 25 ms per 40-test run on PostgreSQL.

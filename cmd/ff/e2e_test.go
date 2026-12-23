@@ -17,6 +17,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	pb "github.com/matchalatte2609/flakefleet/proto/flakefleet/v1"
 )
 
 var listening = regexp.MustCompile(`INFO listening grpc=(\S+) http=(\S+)`)
@@ -151,6 +155,13 @@ func build(ctx context.Context, t *testing.T, pkg, suite string) string {
 // worker can kill the tests it is running.
 func start(ctx context.Context, t *testing.T, dir, name string, args ...string) *bufio.Scanner {
 	t.Helper()
+	_, logs := launch(ctx, t, dir, name, args...)
+	return logs
+}
+
+// launch is start for a caller that also needs the process.
+func launch(ctx context.Context, t *testing.T, dir, name string, args ...string) (*exec.Cmd, *bufio.Scanner) {
+	t.Helper()
 	cmd := exec.CommandContext(ctx, filepath.Join(dir, name), args...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
@@ -165,7 +176,7 @@ func start(ctx context.Context, t *testing.T, dir, name string, args ...string) 
 		defer kill.Stop()
 		_ = cmd.Wait()
 	})
-	return bufio.NewScanner(stderr)
+	return cmd, bufio.NewScanner(stderr)
 }
 
 // startCoordinator starts a coordinator on ports of the system's choosing and
@@ -181,6 +192,122 @@ func startCoordinator(ctx context.Context, t *testing.T, dir string, args ...str
 	}
 	t.Fatal("the coordinator never listened")
 	return "", ""
+}
+
+// TestDeadWorkersLoseTheirShards kills one worker mid-run and leaves another
+// lease without heartbeats. Both shards finish elsewhere, and a result sent
+// under the old lease is rejected.
+func TestDeadWorkersLoseTheirShards(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits for a lease to expire")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := build(ctx, t, "./testdata/sleepy", "sleepy.test")
+	t.Setenv("FLAKEFLEET_DATABASE_URL", newSchema(ctx, t))
+	grpcAddr, httpAddr := startCoordinator(ctx, t, dir, "-suite", "sleepy="+filepath.Join(dir, "sleepy.test"))
+	api := "http://" + httpAddr
+
+	var run runView
+	call(ctx, t, http.MethodPost, api+"/api/runs", `{"suite":"sleepy"}`, &run)
+	address := api + "/api/runs/" + run.ID
+
+	// The test itself claims the first shard of ten, and then says nothing.
+	conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	coordinator := pb.NewCoordinatorServiceClient(conn)
+	silent, err := coordinator.Claim(ctx, &pb.ClaimRequest{WorkerId: "silent"})
+	if err != nil || len(silent.GetShard().GetTests()) != 10 {
+		t.Fatalf("Claim = %v, %v", silent, err)
+	}
+
+	// w1 gets the other two tests and is killed while it runs them.
+	w1, _ := launch(ctx, t, dir, "worker", "-coordinator", grpcAddr, "-id", "w1")
+	await(ctx, t, address, &run, func() bool { return run.count("LEASED", "w1") == 2 })
+	if err := w1.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	start(ctx, t, dir, "worker", "-coordinator", grpcAddr, "-id", "w2", "-parallel", "4")
+	await(ctx, t, address, &run, func() bool { return run.Done })
+	if run.count("PASSED", "w2") != 12 {
+		t.Errorf("after both leases expired: %+v", run.Tests)
+	}
+
+	late, err := coordinator.Report(ctx, &pb.ReportRequest{
+		WorkerId: "silent", Lease: silent.GetShard().GetLease(),
+		Results: []*pb.Result{{TestId: silent.GetShard().GetTests()[0].GetTestId(), Outcome: pb.Outcome_OUTCOME_FAILED}},
+	})
+	if err != nil || len(late.GetReceipts()) != 1 || late.GetReceipts()[0] != pb.Receipt_RECEIPT_STALE {
+		t.Errorf("late Report = %v, %v, want STALE", late, err)
+	}
+	var timeline struct {
+		Executions []struct{ Name, Worker string }
+	}
+	call(ctx, t, http.MethodGet, address+"/timeline", "", &timeline)
+	recorded := map[string]int{}
+	for _, e := range timeline.Executions {
+		recorded[e.Name]++
+	}
+	if len(timeline.Executions) != 12 || len(recorded) != 12 {
+		t.Errorf("want one recorded result for each of 12 tests, got %+v", timeline.Executions)
+	}
+}
+
+// runView is the part of a run that the tests look at.
+type runView struct {
+	ID    string
+	Done  bool
+	Tests []struct{ Name, State, Worker string }
+}
+
+func (r runView) count(state, worker string) int {
+	n := 0
+	for _, t := range r.Tests {
+		if t.State == state && t.Worker == worker {
+			n++
+		}
+	}
+	return n
+}
+
+// call sends a request and reads the JSON answer into out.
+func call(ctx context.Context, t *testing.T, method, address, body string, out any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, method, address, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 300 {
+		t.Fatalf("%s %s: status %d", method, address, resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// await reloads the run until ready says so.
+func await(ctx context.Context, t *testing.T, address string, run *runView, ready func() bool) {
+	t.Helper()
+	for {
+		*run = runView{}
+		call(ctx, t, http.MethodGet, address, "", run)
+		if ready() {
+			return
+		}
+		select {
+		case <-time.After(50 * time.Millisecond):
+		case <-ctx.Done():
+			t.Fatalf("gave up waiting, with %+v", run.Tests)
+		}
+	}
 }
 
 // checkStream reads the live stream of the finished run, which holds the changes
