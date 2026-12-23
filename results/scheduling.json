@@ -1,0 +1,57 @@
+{
+  "experiment": "scheduling",
+  "recorded": "2026-12-23T04:22:05Z",
+  "command": "ff bench scheduling -workers 4 -parallel 1,4 -reps 20 -note \"PostgreSQL ran in Docker Desktop on the same machine. The M3 Pro has 5 performance and 6 efficiency cores.\"",
+  "machine": {
+    "os": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3 Pro",
+    "cpus": 11,
+    "go": "go1.26.4"
+  },
+  "repetitions": 20,
+  "notes": [
+    "Time from submitting a run until it was done, with a real coordinator and worker processes on one machine and PostgreSQL. Each measured run follows a warm-up run on the same schema.",
+    "mixed: 160 tests that wait, 25.5 s in all, the longest 1.46 s. Their lengths were drawn from a log-normal distribution.",
+    "Longest-first sorts by the warm-up's durations and hands out shards of 10 tests in that order. A worker takes a whole shard at once.",
+    "PostgreSQL ran in Docker Desktop on the same machine. The M3 Pro has 5 performance and 6 efficiency cores."
+  ],
+  "results": [
+    {
+      "order": "arrival",
+      "workers": 4,
+      "parallel": 1,
+      "tests": 160,
+      "median_s": 9.024,
+      "min_s": 8.913,
+      "max_s": 10.652
+    },
+    {
+      "order": "longest",
+      "workers": 4,
+      "parallel": 1,
+      "tests": 160,
+      "median_s": 7.371,
+      "min_s": 7.304,
+      "max_s": 8.108
+    },
+    {
+      "order": "arrival",
+      "workers": 4,
+      "parallel": 4,
+      "tests": 160,
+      "median_s": 4.162,
+      "min_s": 4.124,
+      "max_s": 5.209
+    },
+    {
+      "order": "longest",
+      "workers": 4,
+      "parallel": 4,
+      "tests": 160,
+      "median_s": 2.499,
+      "min_s": 2.452,
+      "max_s": 3.094
+    }
+  ]
+}

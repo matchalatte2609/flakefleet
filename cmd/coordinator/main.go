@@ -53,6 +53,7 @@ func run(ctx context.Context) error {
 	database := flag.String("database", "",
 		"PostgreSQL URL; defaults to $FLAKEFLEET_DATABASE_URL, and with neither, runs are kept in memory")
 	otlp := flag.String("otlp", "", "OTLP gRPC receiver for traces, as host:port or URL; none by default")
+	order := flag.String("order", "longest", "how a run is scheduled: longest known test first, or arrival order")
 	paths := map[string]string{}
 	flag.Func("suite", "name=path of a compiled test binary (repeatable)", func(v string) error {
 		name, path, ok := strings.Cut(v, "=")
@@ -65,6 +66,16 @@ func run(ctx context.Context) error {
 	flag.Parse()
 	if len(paths) == 0 {
 		return errors.New("give at least one -suite name=path")
+	}
+
+	options := []httpapi.Option{}
+	switch *order {
+	case "longest":
+		options = append(options, httpapi.WithSharder(sched.LongestFirst))
+	case "arrival":
+		// The API's default keeps the suite's order.
+	default:
+		return fmt.Errorf("-order must be longest or arrival, not %q", *order)
 	}
 
 	suites := map[string]httpapi.Suite{}
@@ -114,10 +125,10 @@ func run(ctx context.Context) error {
 	coordinator := rpc.NewServer(runs, events, clock,
 		rpc.Config{LeaseTTL: 15 * time.Second, RetryAfter: 500 * time.Millisecond})
 	pb.RegisterCoordinatorServiceServer(grpcServer, coordinator)
+	options = append(options, httpapi.WithEvents(events), httpapi.WithShutdown(ctx))
 	httpServer := &http.Server{
 		// Also serves GET /metrics, which has no authentication either.
-		Handler: tel.HTTP(httpapi.NewHandler(runs, suites, core.DefaultRerunBudget,
-			httpapi.WithEvents(events), httpapi.WithShutdown(ctx), httpapi.WithSharder(sched.LongestFirst))),
+		Handler:           tel.HTTP(httpapi.NewHandler(runs, suites, core.DefaultRerunBudget, options...)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

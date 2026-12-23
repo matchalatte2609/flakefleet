@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -61,12 +62,15 @@ func benchScaling(ctx context.Context, cfg scaling, out io.Writer) (report, erro
 				took[suite] = map[int][]time.Duration{}
 			}
 			for _, workers := range cfg.workers {
-				elapsed, n, err := timeRun(ctx, cfg, suite, workers)
+				run, err := timeRun(ctx, fleet{
+					bin: cfg.bin, database: cfg.database, suite: suite, workers: workers, parallel: 1,
+				})
 				if err != nil {
 					return report{}, fmt.Errorf("%s with %d workers: %w", suite, workers, err)
 				}
+				elapsed := run.took
 				took[suite][workers] = append(took[suite][workers], elapsed)
-				tests[suite] = n
+				tests[suite] = len(run.names)
 				if _, err := fmt.Fprintf(out, "rep %d: %-6s %2d workers %7.2f s\n",
 					rep+1, suite, workers, elapsed.Seconds()); err != nil {
 					return report{}, err
@@ -118,16 +122,32 @@ func seconds(d time.Duration) float64 { return float64(d.Milliseconds()) / 1000 
 
 var listening = regexp.MustCompile(`INFO listening grpc=(\S+) http=(\S+)`)
 
+// fleet is the processes that one timed run is measured on.
+type fleet struct {
+	// bin holds coordinator, worker and <suite>.test.
+	bin, database, suite string
+	workers, parallel    int
+	// coordinatorArgs are extra flags of the coordinator.
+	coordinatorArgs []string
+	// warmUp runs the suite once before the timed run, so that the coordinator
+	// knows how long its tests take.
+	warmUp bool
+}
+
+// timed is what timeRun saw. The names are in the order of the run's shards.
+type timed struct {
+	took              time.Duration
+	names, warmUpName []string
+}
+
 // timeRun starts a coordinator on an empty schema and the workers, times one
-// run, and stops them. It returns how long the run took and its number of tests.
-func timeRun(ctx context.Context, cfg scaling, suite string, workers int) (
-	took time.Duration, tests int, err error,
-) {
+// run, and stops them.
+func timeRun(ctx context.Context, cfg fleet) (out timed, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	database, drop, err := newSchema(ctx, cfg.database)
 	if err != nil {
-		return 0, 0, err
+		return timed{}, err
 	}
 	defer func() { err = errors.Join(err, drop()) }()
 
@@ -155,10 +175,10 @@ func timeRun(ctx context.Context, cfg scaling, suite string, workers int) (
 		return logs, nil
 	}
 
-	logs, err := start("coordinator", "-grpc", "127.0.0.1:0", "-http", "127.0.0.1:0",
-		"-suite", suite+"="+filepath.Join(cfg.bin, suite+".test"))
+	logs, err := start("coordinator", append([]string{"-grpc", "127.0.0.1:0", "-http", "127.0.0.1:0",
+		"-suite", cfg.suite + "=" + filepath.Join(cfg.bin, cfg.suite+".test")}, cfg.coordinatorArgs...)...)
 	if err != nil {
-		return 0, 0, err
+		return timed{}, err
 	}
 	var grpcAddr, httpAddr, last string
 	lines := bufio.NewScanner(logs)
@@ -169,15 +189,16 @@ func timeRun(ctx context.Context, cfg scaling, suite string, workers int) (
 		}
 	}
 	if grpcAddr == "" {
-		return 0, 0, fmt.Errorf("the coordinator did not start: %s", last)
+		return timed{}, fmt.Errorf("the coordinator did not start: %s", last)
 	}
 	// A full pipe would stop the coordinator.
 	go func() { _, _ = io.Copy(io.Discard, logs) }()
 
-	for i := range workers {
-		logs, err := start("worker", "-coordinator", grpcAddr, "-id", fmt.Sprintf("w%d", i+1))
+	for i := range cfg.workers {
+		logs, err := start("worker", "-coordinator", grpcAddr, "-id", fmt.Sprintf("w%d", i+1),
+			"-parallel", strconv.Itoa(cfg.parallel))
 		if err != nil {
-			return 0, 0, err
+			return timed{}, err
 		}
 		go func() { _, _ = io.Copy(io.Discard, logs) }()
 	}
@@ -186,33 +207,49 @@ func timeRun(ctx context.Context, cfg scaling, suite string, workers int) (
 	select {
 	case <-clock.After(time.Second):
 	case <-ctx.Done():
-		return 0, 0, ctx.Err()
+		return timed{}, ctx.Err()
 	}
 
 	c := client{base: "http://" + httpAddr, clock: clock, poll: scalingPoll}
-	began := clock.Now()
+	if cfg.warmUp {
+		_, names, err := c.timeSuite(ctx, cfg.suite)
+		if err != nil {
+			return timed{}, fmt.Errorf("warm-up: %w", err)
+		}
+		out.warmUpName = names
+	}
+	out.took, out.names, err = c.timeSuite(ctx, cfg.suite)
+	return out, err
+}
+
+// timeSuite submits a run and waits for it. It returns how long that took and
+// the names of the tests in the run's order.
+func (c client) timeSuite(ctx context.Context, suite string) (time.Duration, []string, error) {
+	began := c.clock.Now()
 	run, err := c.call(ctx, http.MethodPost, "/api/runs", fmt.Sprintf(`{"suite":%q}`, suite))
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
 	for !run.Done {
 		select {
-		case <-clock.After(c.poll):
+		case <-c.clock.After(c.poll):
 		case <-ctx.Done():
-			return 0, 0, fmt.Errorf("run not finished: %w", ctx.Err())
+			return 0, nil, fmt.Errorf("run not finished: %w", ctx.Err())
 		}
 		if run, err = c.call(ctx, http.MethodGet, "/api/runs/"+string(run.ID), ""); err != nil {
-			return 0, 0, err
+			return 0, nil, err
 		}
 	}
-	took = clock.Now().Sub(began)
+	took := c.clock.Now().Sub(began)
 	// A failed test reruns, which would make the time mean something else.
-	for _, t := range run.Tests {
+	names := make([]string, len(run.Tests))
+	for i, t := range run.Tests {
 		if t.State != core.StatePassed {
-			return 0, 0, fmt.Errorf("%s ended %s", t.Name, t.State)
+			return 0, nil, fmt.Errorf("%s ended %s", t.Name, t.State)
 		}
+		names[i] = t.Name
 	}
-	return took, len(run.Tests), nil
+	return took, names, nil
 }
 
 // newSchema returns the database URL of a new empty schema, and a function that

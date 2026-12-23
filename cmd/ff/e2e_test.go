@@ -405,3 +405,23 @@ func TestBenchScaling(t *testing.T) {
 		t.Errorf("results file:\n%s", body)
 	}
 }
+
+// Three tests stand in for the mixed suite. Their names are in the order of
+// their length, shortest first, so that longest-first has to reorder them.
+func TestBenchScheduling(t *testing.T) {
+	database := os.Getenv("FLAKEFLEET_TEST_DATABASE_URL")
+	if database == "" {
+		t.Skip("FLAKEFLEET_TEST_DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := build(ctx, t, "./testdata/scheduling/three", "mixed.test")
+	t.Setenv("FLAKEFLEET_DATABASE_URL", database)
+
+	printed, err := exec.CommandContext(ctx, filepath.Join(dir, "ff"), "bench", "scheduling",
+		"-bin", dir, "-workers", "1", "-parallel", "1", "-reps", "1",
+		"-out", filepath.Join(dir, "scheduling.json")).CombinedOutput()
+	if err != nil || !strings.Contains(string(printed), "longest") {
+		t.Fatalf("ff bench: %v\n%s", err, printed)
+	}
+}

@@ -87,8 +87,9 @@ func ms(d time.Duration) float64 {
 }
 
 const benchUsage = `usage: ff bench <experiment> [-database URL] [-reps n] [-note text] [-out file]
-  queue    [-claimers list] [-shards n]
-  scaling  [-workers list] [-suites list] [-bin dir]`
+  queue       [-claimers list] [-shards n]
+  scaling     [-workers list] [-suites list] [-bin dir]
+  scheduling  [-workers n] [-parallel list] [-bin dir]`
 
 // experiment runs one experiment, printing as it goes.
 type experiment func(ctx context.Context, database string, reps int, out io.Writer) (report, error)
@@ -139,6 +140,22 @@ func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				}, out)
 			}
 			return run, fmt.Sprintf("-workers %s -suites %s", *workers, *suites), err
+		}
+	case "scheduling":
+		workers := flags.Int("workers", 4, "number of workers")
+		parallel := flags.String("parallel", "1,4", "tests at once per worker, to compare")
+		bin := flags.String("bin", "bin", "directory with coordinator, worker and mixed.test")
+		prepare = func() (experiment, string, error) {
+			levels, err := numbers(*parallel)
+			if err == nil && *workers < 1 {
+				err = errors.New("-workers must be at least 1")
+			}
+			run := func(ctx context.Context, database string, reps int, out io.Writer) (report, error) {
+				return benchScheduling(ctx, scheduling{
+					bin: *bin, database: database, workers: *workers, parallel: levels, reps: reps,
+				}, out)
+			}
+			return run, fmt.Sprintf("-workers %d -parallel %s", *workers, *parallel), err
 		}
 	default:
 		return usage("unknown experiment " + name)
