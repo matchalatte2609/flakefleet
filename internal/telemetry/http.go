@@ -12,13 +12,20 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// HTTP returns next with GET /metrics added, and measures and traces the
-// requests that next serves. A traceparent header on a request is continued.
+// HTTP is Instrument with GET /metrics added. /metrics has no authentication,
+// so a public port takes Instrument instead, and MetricsHandler goes on a port
+// of its own.
 func (t *Telemetry) HTTP(next http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", t.MetricsHandler())
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { t.serve(next, w, r) })
+	mux.Handle("/", t.Instrument(next))
 	return mux
+}
+
+// Instrument measures and traces the requests that next serves. A traceparent
+// header on a request is continued.
+func (t *Telemetry) Instrument(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.serve(next, w, r) })
 }
 
 func (t *Telemetry) serve(next http.Handler, w http.ResponseWriter, r *http.Request) {

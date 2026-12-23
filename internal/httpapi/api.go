@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -81,6 +82,10 @@ type api struct {
 	// epoch tells the event IDs of this handler apart from those of an earlier
 	// process, whose Seq numbers started over.
 	epoch string
+
+	// limiter is nil unless the limits of the public demo are on.
+	limiter *limiter
+	web     fs.FS
 }
 
 // Option changes what NewHandler returns.
@@ -117,6 +122,9 @@ func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int, option
 	for _, option := range options {
 		option(a)
 	}
+	if a.limiter != nil && (a.limiter.Aborter == nil || a.events == nil) {
+		panic("httpapi: WithLimits needs an Aborter and WithEvents")
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/suites", a.listSuites)
 	mux.HandleFunc("POST /api/runs", a.create)
@@ -127,6 +135,11 @@ func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int, option
 	mux.HandleFunc("GET /api/runs/{id}/timeline", a.timeline)
 	if a.events != nil {
 		mux.HandleFunc("GET /api/runs/{id}/events", a.stream)
+	}
+	if a.web != nil {
+		mux.Handle("GET /", webHandler(a.web))
+		// Without this, an unknown path under /api/ would be looked up as a file.
+		mux.Handle("GET /api/", http.NotFoundHandler())
 	}
 	return mux
 }
@@ -150,23 +163,32 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such suite")
 		return
 	}
-	durations, err := a.runs.Durations(r.Context(), suite.Binary.Hash)
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	// Workers continue the trace of this request. It stays empty when there is none.
-	trace := propagation.MapCarrier{}
-	propagation.TraceContext{}.Inject(r.Context(), trace)
-	run, err := a.runs.CreateRun(r.Context(), core.RunSpec{
-		Binary: suite.Binary,
-		// A sharder may reorder what it is given, and the suite is shared.
-		Shards:      a.sharder(slices.Clone(suite.Tests), durations),
-		RerunBudget: a.rerunBudget,
-		UseCache:    req.Cache,
-		TraceParent: trace.Get("traceparent"),
+	run, err := a.admit(r, func(ctx context.Context) (core.Run, error) {
+		durations, err := a.runs.Durations(ctx, suite.Binary.Hash)
+		if err != nil {
+			return core.Run{}, err
+		}
+		// Workers continue the trace of this request. It stays empty when there is none.
+		trace := propagation.MapCarrier{}
+		propagation.TraceContext{}.Inject(ctx, trace)
+		return a.runs.CreateRun(ctx, core.RunSpec{
+			Binary: suite.Binary,
+			// A sharder may reorder what it is given, and the suite is shared.
+			Shards:      a.sharder(slices.Clone(suite.Tests), durations),
+			RerunBudget: a.rerunBudget,
+			UseCache:    req.Cache,
+			TraceParent: trace.Get("traceparent"),
+		})
 	})
-	if err != nil {
+	var refused *refusal
+	switch {
+	case errors.As(err, &refused):
+		if refused.code == http.StatusServiceUnavailable {
+			w.Header().Set("Retry-After", "10")
+		}
+		writeJSON(w, refused.code, Refused{Error: refused.message, RunID: refused.runID})
+		return
+	case err != nil:
 		writeFailure(w, err)
 		return
 	}

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 
-import { createRun, getSuites, type Suite, type TestState } from "./api";
+import { ApiError, createRun, getSuites, type Suite, type TestState } from "./api";
 import { followRun, type Connection, type LiveRun } from "./live";
 import { Timeline } from "./Timeline";
 
@@ -42,6 +42,8 @@ function StartRun() {
   const [suites, setSuites] = useState<Suite[]>([]);
   const [chosen, setChosen] = useState("");
   const [error, setError] = useState("");
+  const [running, setRunning] = useState("");
+  const [cache, setCache] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -72,11 +74,13 @@ function StartRun() {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setRunning("");
     try {
-      const run = await createRun(suite);
+      const run = await createRun(suite, cache);
       window.location.hash = `#/runs/${run.id}`;
     } catch (failure) {
       setError(`Could not start the run: ${failure instanceof Error ? failure.message : String(failure)}`);
+      setRunning((failure instanceof ApiError && failure.runID) || "");
     } finally {
       setBusy(false);
     }
@@ -94,8 +98,12 @@ function StartRun() {
           ))}
         </select>
       </label>
+      <label title="Tests that passed cleanly before, in the same test binary, are not run again">
+        <input type="checkbox" checked={cache} onChange={(event) => setCache(event.target.checked)} /> Use cached passes
+      </label>
       <button disabled={busy || !suite}>Start run</button>
       {error && <span role="alert">{error}</span>}
+      {running && <a href={`#/runs/${running}`}>Show run {running}</a>}
     </form>
   );
 }
@@ -105,6 +113,7 @@ function RunView({ id }: { id: string }) {
   useEffect(() => followRun(id, setLive), [id]);
 
   const tests = run?.tests ?? [];
+  const cached = tests.filter((test) => test.cached).length;
   return (
     <section>
       <header>
@@ -125,17 +134,27 @@ function RunView({ id }: { id: string }) {
                 {state} <strong>{tests.filter((test) => test.state === state).length}</strong>
               </li>
             ))}
+            {cached > 0 && (
+              <li className="CACHED">
+                from the cache <strong>{cached}</strong>
+              </li>
+            )}
           </ul>
           <Timeline id={id} finished={connection === "finished"} tests={tests} />
           <h3>Tests</h3>
           <ul className="grid">
             {tests.map((test) => (
-              <li key={test.id} className={test.state} data-id={test.id} data-state={test.state}>
+              <li
+                key={test.id}
+                className={test.cached ? `${test.state} cached` : test.state}
+                data-id={test.id}
+                data-state={test.state}
+              >
                 <span className="name" title={test.name}>
                   {test.name}
                 </span>
                 <span>{test.state}</span>
-                <span className="worker">{test.worker ?? "—"}</span>
+                <span className="worker">{test.cached ? "cached" : (test.worker ?? "—")}</span>
               </li>
             ))}
           </ul>

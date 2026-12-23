@@ -12,9 +12,34 @@ import (
 	"github.com/matchalatte2609/flakefleet/internal/core"
 )
 
-// Store measures every call to next, and traces those that change a run.
+// Store measures every call to next, and traces those that change a run. The
+// result is a core.Aborter if next is one.
 func (t *Telemetry) Store(next core.Store) core.Store {
-	return &store{next: next, t: t}
+	s := &store{next: next, t: t}
+	if aborter, ok := next.(core.Aborter); ok {
+		return &abortingStore{store: s, aborter: aborter}
+	}
+	return s
+}
+
+// abortingStore is a store over one that can also abort.
+type abortingStore struct {
+	*store
+	aborter core.Aborter
+}
+
+// Abort implements core.Aborter.
+func (s *abortingStore) Abort(ctx context.Context, id core.RunID) ([]core.TestStatus, error) {
+	ctx, span := s.t.tracer.Start(ctx, "store.abort", trace.WithAttributes(attribute.String("flakefleet.run.id", string(id))))
+	start := time.Now()
+	tests, err := s.aborter.Abort(ctx, id)
+	s.observe("abort", start, err)
+	for _, test := range tests {
+		s.t.metrics.testsFinished.WithLabelValues(string(test.State)).Inc()
+	}
+	span.SetAttributes(attribute.Int("flakefleet.tests", len(tests)))
+	end(span, err)
+	return tests, err
 }
 
 // store does not embed core.Store, so that a method added to the interface

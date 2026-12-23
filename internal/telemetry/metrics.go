@@ -50,7 +50,7 @@ func newMetrics() metrics {
 		testsCreated:  counter("tests_created_total", "Tests in the runs created."),
 		shardsClaimed: counter("shards_claimed_total", "Shards leased to workers."),
 		results:       counters("results_total", "Results reported by workers.", "receipt", "outcome"),
-		testsFinished: counters("tests_finished_total", "Tests that reached a final state on a reported result.", "state"),
+		testsFinished: counters("tests_finished_total", "Tests that reached a final state on a reported result or when their run was aborted.", "state"),
 		testsExpired:  counters("tests_expired_total", "Tests taken back from an expired lease, by their new state.", "state"),
 
 		httpRequests: counters("http_requests_total", "HTTP requests served.", "route", "method", "code"),

@@ -25,9 +25,15 @@ type Store struct {
 	shards []*shard // in creation order, which is claim order
 	// history holds every recorded outcome, oldest first.
 	history []historyEntry
+	// cache holds the core.CacheKey of every test that has a clean pass and no
+	// failure or timeout recorded since.
+	cache map[string]bool
 }
 
-var _ core.Store = (*Store)(nil)
+var (
+	_ core.Store   = (*Store)(nil)
+	_ core.Aborter = (*Store)(nil)
+)
 
 type run struct {
 	core.Run
@@ -75,6 +81,7 @@ func NewStore(clock core.Clock, detector core.Detector) *Store {
 		detector: detector,
 		runs:     map[core.RunID]*run{},
 		tests:    map[core.TestID]*test{},
+		cache:    map[string]bool{},
 	}
 }
 
@@ -91,6 +98,8 @@ func (s *Store) CreateRun(_ context.Context, spec core.RunSpec) (core.Run, error
 	}}
 	s.runs[r.ID] = r
 
+	// The loop below reuses the name spec.
+	useCache := spec.UseCache
 	for _, batch := range spec.Shards {
 		if len(batch) == 0 {
 			continue
@@ -108,6 +117,12 @@ func (s *Store) CreateRun(_ context.Context, spec core.RunSpec) (core.Run, error
 				spec:   spec,
 				shard:  sh,
 				status: core.TestStatus{ID: spec.ID, RunID: r.ID, Name: spec.Name, State: core.StateQueued},
+			}
+			// A shard whose tests are all cached has none QUEUED, so it is
+			// never claimed.
+			if spec := t.spec; useCache && s.cache[core.CacheKey(r.BinaryHash, spec.Name, spec.Env)] {
+				t.status.State = core.StatePassed
+				t.status.Cached = true
 			}
 			s.tests[spec.ID] = t
 			sh.tests = append(sh.tests, t)
@@ -222,6 +237,35 @@ func (s *Store) record(t *test, lease core.Lease, res core.Result) {
 		}
 	}
 	t.status.State = s.detector.Decide(current, prior, r.RerunBudget)
+
+	failed := func(o core.Outcome) bool { return o != core.OutcomePassed }
+	key := core.CacheKey(r.BinaryHash, t.spec.Name, t.spec.Env)
+	switch {
+	case failed(res.Outcome):
+		delete(s.cache, key)
+	case t.status.State == core.StatePassed && !slices.ContainsFunc(current, failed):
+		s.cache[key] = true
+	}
+}
+
+// Abort implements core.Aborter.
+func (s *Store) Abort(_ context.Context, id core.RunID) ([]core.TestStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	r := s.runs[id]
+	if r == nil {
+		return nil, fmt.Errorf("run %q: %w", id, core.ErrNotFound)
+	}
+	var aborted []core.TestStatus
+	for _, t := range r.tests {
+		t.shard.held = false
+		if !t.status.State.Final() {
+			t.status.State = core.StateTimedOut
+			aborted = append(aborted, t.status)
+		}
+	}
+	return aborted, nil
 }
 
 // ExpireLeases implements core.Queue.

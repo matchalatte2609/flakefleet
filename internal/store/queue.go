@@ -15,8 +15,8 @@ import (
 )
 
 // Every change to a shard or its tests is made while holding the lock on the
-// shard's row, which puts Claim, Heartbeat, Record and ExpireLeases of one shard
-// in a single order.
+// shard's row, which puts Claim, Heartbeat, Record, ExpireLeases and Abort of
+// one shard in a single order.
 
 // Claim implements core.Queue.
 func (s *Store) Claim(ctx context.Context, worker core.WorkerID, ttl time.Duration) (core.Shard, core.Lease, error) {
@@ -118,6 +118,7 @@ type leasedShard struct {
 type shardTest struct {
 	id    int64
 	name  string
+	env   map[string]string
 	state core.TestState
 }
 
@@ -217,13 +218,15 @@ func lockShard(ctx context.Context, tx pgx.Tx, lease core.Lease) (*leasedShard, 
 		return nil, err
 	}
 
-	rows, err := tx.Query(ctx, `SELECT id, name, state FROM tests WHERE shard_id = $1`, id)
+	rows, err := tx.Query(ctx, `SELECT id, name, env, state FROM tests WHERE shard_id = $1`, id)
 	if err != nil {
 		return nil, err
 	}
 	var t shardTest
-	_, err = pgx.ForEachRow(rows, []any{&t.id, &t.name, &t.state}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&t.id, &t.name, &t.env, &t.state}, func() error {
 		row := t
+		// Scanning into a map that is already there would add to it.
+		t.env = nil
 		sh.tests[formatID[core.TestID](row.id)] = &row
 		return nil
 	})
@@ -275,7 +278,25 @@ func (s *Store) record(
 		return err
 	}
 	t.state = s.detector.Decide(current, prior, sh.budget)
-	_, err = tx.Exec(ctx, `UPDATE tests SET state = $2 WHERE id = $1`, t.id, t.state)
+	if _, err := tx.Exec(ctx, `UPDATE tests SET state = $2 WHERE id = $1`, t.id, t.state); err != nil {
+		return err
+	}
+	return updateCache(ctx, tx, core.CacheKey(sh.binaryHash, t.name, t.env), res.Outcome, current, t.state)
+}
+
+// updateCache applies one recorded execution to the cache. The caller holds the
+// history lock of the test, so calls for one key take effect in commit order.
+func updateCache(
+	ctx context.Context, tx pgx.Tx, key string, outcome core.Outcome, current []core.Outcome, state core.TestState,
+) error {
+	failed := func(o core.Outcome) bool { return o != core.OutcomePassed }
+	var err error
+	switch {
+	case failed(outcome):
+		_, err = tx.Exec(ctx, `DELETE FROM result_cache WHERE key = $1`, key)
+	case state == core.StatePassed && !slices.ContainsFunc(current, failed):
+		_, err = tx.Exec(ctx, `INSERT INTO result_cache (key) VALUES ($1) ON CONFLICT DO NOTHING`, key)
+	}
 	return err
 }
 
@@ -323,9 +344,9 @@ func (s *Store) ExpireLeases(ctx context.Context) ([]core.TestStatus, error) {
 				UPDATE tests SET state = CASE WHEN shards.expiries >= $2 THEN $3 ELSE $4 END
 				FROM shards
 				WHERE shards.id = tests.shard_id AND tests.shard_id = ANY($1) AND tests.state = $5
-				RETURNING tests.id, tests.shard_id, tests.run_id, tests.name, tests.state, tests.worker
+				RETURNING tests.id, tests.shard_id, tests.run_id, tests.name, tests.state, tests.worker, tests.cached
 			)
-			SELECT id, run_id, name, state, worker FROM moved ORDER BY shard_id, id`,
+			SELECT id, run_id, name, state, worker, cached FROM moved ORDER BY shard_id, id`,
 			expired, core.MaxExpiries, core.StateFailed, core.StateQueued, core.StateLeased)
 		if err != nil {
 			return err
@@ -344,4 +365,41 @@ func (s *Store) ExpireLeases(ctx context.Context) ([]core.TestStatus, error) {
 		return nil, fmt.Errorf("expire leases: %w", err)
 	}
 	return moved, nil
+}
+
+// Abort implements core.Aborter.
+func (s *Store) Abort(ctx context.Context, id core.RunID) ([]core.TestStatus, error) {
+	// A run and its shards appear together and are never deleted by the store.
+	if _, err := s.Run(ctx, id); err != nil {
+		return nil, err
+	}
+	runID, _ := parseID(id)
+	var aborted []core.TestStatus
+	err := inTx(ctx, s.pool, func(tx pgx.Tx) error {
+		// In id order, as ExpireLeases locks them, so the two cannot deadlock.
+		if _, err := tx.Exec(ctx, `SELECT id FROM shards WHERE run_id = $1 ORDER BY id FOR UPDATE`, runID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx,
+			`UPDATE shards SET held = false, claimable = false WHERE run_id = $1`, runID); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			WITH aborted AS (
+				UPDATE tests SET state = $2
+				WHERE run_id = $1 AND state IN ($3, $4)
+				RETURNING id, shard_id, run_id, name, state, worker, cached
+			)
+			SELECT id, run_id, name, state, worker, cached FROM aborted ORDER BY shard_id, id`,
+			runID, core.StateTimedOut, core.StateQueued, core.StateLeased)
+		if err != nil {
+			return err
+		}
+		aborted, err = pgx.AppendRows([]core.TestStatus(nil), rows, scanStatus)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("abort run %q: %w", id, err)
+	}
+	return aborted, nil
 }

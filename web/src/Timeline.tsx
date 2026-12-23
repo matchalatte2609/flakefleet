@@ -143,7 +143,11 @@ export function Timeline({ id, finished, tests }: { id: string; finished: boolea
       </div>
 
       {lanes.length === 0 ? (
-        <p>No worker has run a test yet.</p>
+        <p>
+          {tests.length > 0 && tests.every((test) => test.cached)
+            ? "No worker ran anything: every test was taken from the cache."
+            : "No worker has run a test yet."}
+        </p>
       ) : (
         <>
           <div className="lanes" tabIndex={0} role="group" aria-label="Executions by worker">

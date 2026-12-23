@@ -1,0 +1,97 @@
+# Listens on every address of its pod. The Services are reachable only inside the
+# cluster; from outside, use kubectl port-forward.
+apiVersion: v1
+kind: Service
+metadata:
+  name: coordinator
+  namespace: flakefleet
+spec:
+  selector:
+    app: coordinator
+  ports:
+    - name: grpc
+      port: 7070
+    - name: http
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coordinator
+  namespace: flakefleet
+spec:
+  # One only: live events and the demo limits are kept in its memory.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: coordinator
+  template:
+    metadata:
+      labels:
+        app: coordinator
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:18-alpine
+          imagePullPolicy: IfNotPresent
+          command: [sh, -c, "until pg_isready -h postgres -U flakefleet; do sleep 1; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: coordinator
+          image: flakefleet:dev
+          imagePullPolicy: IfNotPresent
+          command: [/app/bin/coordinator]
+          args:
+            - -grpc=0.0.0.0:7070
+            - -http=0.0.0.0:8080
+            # Some samples hang on purpose and are run up to 6 times, so the
+            # default of 30s would not fit the demo's 60s cap on a run.
+            - -test-timeout=5s
+            - -suite=shop=/app/suites/shop.test
+            - -suite=library=/app/suites/library.test
+            - -suite=booking=/app/suites/booking.test
+            - -suite=courier=/app/suites/courier.test
+            - -suite=ledger=/app/suites/ledger.test
+            - -suite=sleep=/app/suites/sleep.test
+            - -suite=smoke=/app/suites/smoke.test
+          env:
+            - name: FLAKEFLEET_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: database
+                  key: url
+          ports:
+            - containerPort: 7070
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /api/suites
+              port: 8080
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

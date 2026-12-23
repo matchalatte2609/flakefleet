@@ -42,6 +42,10 @@ func setup(t *testing.T, newStore NewStore) fixture {
 // create makes a run with one shard per argument, each a list of test names.
 func (f fixture) create(budget int, shards ...[]string) core.Run {
 	f.t.Helper()
+	return f.createSpec(spec(budget, shards...))
+}
+
+func spec(budget int, shards ...[]string) core.RunSpec {
 	spec := core.RunSpec{Binary: binary, RerunBudget: budget}
 	for _, names := range shards {
 		var batch []core.Test
@@ -50,6 +54,11 @@ func (f fixture) create(budget int, shards ...[]string) core.Run {
 		}
 		spec.Shards = append(spec.Shards, batch)
 	}
+	return spec
+}
+
+func (f fixture) createSpec(spec core.RunSpec) core.Run {
+	f.t.Helper()
 	run, err := f.store.CreateRun(f.ctx, spec)
 	if err != nil {
 		f.t.Fatalf("CreateRun: %v", err)
@@ -121,10 +130,21 @@ func TestStore(t *testing.T, newStore NewStore) {
 		"given up after expiries":     givenUp,
 		"only expiries count":         onlyExpiriesCount,
 		"given up with a rerun due":   givenUpWithRerunDue,
+
+		"cached passes are skipped":      cacheSkips,
+		"only clean passes are cached":   onlyCleanPasses,
+		"cache key":                      cacheKey,
+		"failure removes a cached pass":  failureUncaches,
+		"cache under concurrent records": cacheConcurrent,
+
+		"abort":                      abort,
+		"abort unknown run":          abortUnknown,
+		"abort while workers report": abortConcurrent,
 	}
 	for name, run := range cases {
 		t.Run(name, func(t *testing.T) { run(setup(t, newStore)) })
 	}
+	t.Run("detector can keep a pass out of the cache", func(t *testing.T) { detectorUncached(t, newStore) })
 	t.Run("detector sees prior runs", func(t *testing.T) { detectorPrior(t, newStore) })
 }
 

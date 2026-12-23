@@ -38,7 +38,13 @@ type Server struct {
 	// holds the read side from before it records until it has published, as
 	// ExpireLeases does, and a claim takes the write side to publish.
 	order sync.RWMutex
+	// claims keeps an abort from landing between a claim and the publishing of
+	// its events, which would leave a view showing an aborted test as LEASED. A
+	// claim holds the read side for both, and Abort the write side.
+	claims sync.RWMutex
 }
+
+var _ core.Aborter = (*Server)(nil)
 
 // NewServer returns a Server.
 func NewServer(queue core.Queue, events core.Events, clock core.Clock, config Config) *Server {
@@ -51,6 +57,8 @@ func (s *Server) Claim(ctx context.Context, req *pb.ClaimRequest) (*pb.ClaimResp
 	if worker == "" {
 		return nil, status.Error(codes.InvalidArgument, "worker_id is required")
 	}
+	s.claims.RLock()
+	defer s.claims.RUnlock()
 	shard, lease, err := s.queue.Claim(ctx, worker, s.config.LeaseTTL)
 	if errors.Is(err, core.ErrNoWork) {
 		return &pb.ClaimResponse{RetryAfter: durationpb.New(s.config.RetryAfter)}, nil
@@ -154,6 +162,32 @@ func (s *Server) ExpireLeases(ctx context.Context) error {
 	}
 	s.events.Publish(ctx, events...)
 	return nil
+}
+
+// Abort implements core.Aborter on the server's queue and publishes what it did,
+// so whatever ends a run early must call this rather than the queue. It returns
+// an error wrapping errors.ErrUnsupported if the queue is not a core.Aborter.
+func (s *Server) Abort(ctx context.Context, id core.RunID) ([]core.TestStatus, error) {
+	aborter, ok := s.queue.(core.Aborter)
+	if !ok {
+		return nil, fmt.Errorf("abort run %q: the queue cannot abort: %w", id, errors.ErrUnsupported)
+	}
+	// Alone: a report that requeued a test must not publish that after this has
+	// published the test as TIMED_OUT.
+	s.claims.Lock()
+	defer s.claims.Unlock()
+	s.order.Lock()
+	defer s.order.Unlock()
+	tests, err := aborter.Abort(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("abort: %w", err)
+	}
+	events := make([]core.Event, len(tests))
+	for i, t := range tests {
+		events[i] = core.Event{RunID: t.RunID, TestID: t.ID, State: t.State, Worker: t.Worker, At: s.clock.Now()}
+	}
+	s.events.Publish(ctx, events...)
+	return tests, nil
 }
 
 var outcomes = map[pb.Outcome]core.Outcome{

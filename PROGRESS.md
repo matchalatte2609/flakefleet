@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M7-A, M7-B and M7-C, built by three helpers at once
+**Next step:** M7.1
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -56,12 +56,17 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
 ## M7 Wave 3: A cache, B MCP tools, C Kubernetes and demo limits (helpers)
 - [x] M7.0 Shared groundwork (main agent): `RunSpec.UseCache`, `TestStatus.Cached`, `core.Aborter`, and API
   endpoints for a run's failures, a test's attempts and its history
-- [ ] M7-A (`store`, `sched`, `rpc`) Result cache; `Abort`
-- [ ] M7-B (`mcp`) `list_failures`, `get_attempt_log` and `flake_history` over the HTTP API
-- [ ] M7-C (`httpapi`, `telemetry`, `web`, `deploy`) Docker images, Kubernetes manifests, demo limits (one run
+- [x] M7-A (`store`, `sched`, `rpc`) Result cache; `Abort`
+- [x] M7-B (`mcp`) `list_failures`, `get_attempt_log` and `flake_history` over the HTTP API
+- [x] M7-C (`httpapi`, `telemetry`, `web`, `deploy`) Docker images, Kubernetes manifests, demo limits (one run
   at a time per visitor, 60-second cap), bounded events, `/metrics` kept private, the built page served
 - [ ] M7.1 Join in `cmd/` (main agent): wire the above, `ff mcp`, `ff run -cache`, the cache experiment, and
   check the three done-whens
+  To wire (M7.1): `ff mcp -api URL` calls `mcp.Serve`. In `cmd/coordinator`: flags `-web`, `-demo`,
+  `-metrics`, `-trusted-proxy`; `httpapi.NewEvents(0)` in place of `fake.NewEvents`; `httpapi.WithWeb`;
+  with `-demo`, `httpapi.WithLimits`; `tel.Instrument` with `/metrics` on its own address; then add those
+  flags to `deploy/k8s/coordinator.yaml`. `rpc.Server` and `httpapi` both publish an abort's events, and
+  only `rpc` does it in order, so keep one publisher.
 ## M8 Public demo and final README
 
 ## Decisions made along the way
@@ -103,3 +108,8 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
   of the 50% tests: 240, 44, 7 and 0 at budgets 1, 3, 5 and 10). `History` across runs was not measured.
 - M7.0: the cache is off unless a run asks for it, so a test is never skipped without someone choosing that.
   A run stopped at its time limit will show its unfinished tests as `TIMED_OUT`; the states are unchanged.
+- M7-A: a skipped test counts as passed, so it is now cached too. The cache is never evicted.
+- M7-C: a visitor is a source address (IPv6 cut to /64). The 60 s cap starts when the run is created, so
+  waiting counts. The limits are in memory, so a run left by an earlier coordinator is not capped. Event
+  streams and request rate are unbounded. Use a 5 s test timeout in the demo. The image also offers the
+  `sleep` and `smoke` suites.

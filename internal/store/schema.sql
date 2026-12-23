@@ -33,6 +33,8 @@ ALTER TABLE shards ADD COLUMN IF NOT EXISTS expiries integer NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS shards_claimable ON shards (id) WHERE claimable;
 CREATE INDEX IF NOT EXISTS shards_held ON shards (expires) WHERE held;
+-- An abort locks every shard of a run.
+CREATE INDEX IF NOT EXISTS shards_by_run ON shards (run_id, id);
 
 CREATE TABLE IF NOT EXISTS tests (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -46,6 +48,9 @@ CREATE TABLE IF NOT EXISTS tests (
     -- Who holds or last held the test. Empty before the first claim.
     worker     text   NOT NULL DEFAULT ''
 );
+
+-- Whether the pass was taken from the cache when the run was created.
+ALTER TABLE tests ADD COLUMN IF NOT EXISTS cached boolean NOT NULL DEFAULT false;
 
 CREATE INDEX IF NOT EXISTS tests_by_shard ON tests (shard_id, id);
 CREATE INDEX IF NOT EXISTS tests_by_run ON tests (run_id, id);
@@ -68,3 +73,10 @@ CREATE TABLE IF NOT EXISTS executions (
 );
 
 CREATE INDEX IF NOT EXISTS executions_history ON executions (binary_hash, test_name, id);
+
+-- One row per core.CacheKey that has a clean pass and no failure or timeout
+-- recorded since. A row is only written while holding the history lock of its
+-- binary hash and test name.
+CREATE TABLE IF NOT EXISTS result_cache (
+    key text PRIMARY KEY
+);

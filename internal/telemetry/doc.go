@@ -8,6 +8,7 @@
 //		runs = tel.Store(runs)                           // before rpc.NewServer and httpapi.NewHandler
 //		grpcServer := grpc.NewServer(tel.ServerOption())
 //		handler = tel.HTTP(handler)                      // adds GET /metrics
+//		// or, on a public port: tel.Instrument(handler), and tel.MetricsHandler() on a private one
 //
 //	Worker:
 //		tel, err := telemetry.New(ctx, telemetry.Config{Service: "flakefleet-worker", Instance: id, Endpoint: endpoint})

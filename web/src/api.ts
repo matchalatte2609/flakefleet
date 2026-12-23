@@ -7,6 +7,8 @@ export interface Test {
   name: string;
   state: TestState;
   worker?: string;
+  // A pass taken from an earlier run, so no worker ran it in this one.
+  cached?: boolean;
 }
 
 export interface Run {
@@ -46,6 +48,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    // The visitor's own unfinished run, when that is why a new one was refused.
+    readonly runID?: string,
   ) {
     super(message);
   }
@@ -62,8 +66,8 @@ export function runPath(id: string): string {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { ...init, signal: AbortSignal.timeout(10_000) });
   if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as { error?: string };
-    throw new ApiError(response.status, body.error ?? `${response.status} ${response.statusText}`);
+    const body = (await response.json().catch(() => ({}))) as { error?: string; run_id?: string };
+    throw new ApiError(response.status, body.error ?? `${response.status} ${response.statusText}`, body.run_id);
   }
   return (await response.json()) as T;
 }
@@ -75,9 +79,9 @@ export const getTimeline = async (id: string) =>
 
 export const getSuites = async () => (await request<{ suites: Suite[] }>("/api/suites")).suites;
 
-export const createRun = (suite: string) =>
+export const createRun = (suite: string, cache: boolean) =>
   request<Run>("/api/runs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ suite }),
+    body: JSON.stringify({ suite, cache }),
   });

@@ -1,0 +1,13 @@
+# Only what the Dockerfile copies.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!proto
+!corpus/testdata
+!web
+web/node_modules
+web/dist
+**/.DS_Store
+**/.env*

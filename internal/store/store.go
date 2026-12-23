@@ -49,7 +49,10 @@ type Store struct {
 	detector core.Detector
 }
 
-var _ core.Store = (*Store)(nil)
+var (
+	_ core.Store   = (*Store)(nil)
+	_ core.Aborter = (*Store)(nil)
+)
 
 // New returns a Store on a database that Migrate has been run on. The caller
 // still owns the pool and closes it.
