@@ -1,3 +1,143 @@
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
+
+import { createRun, getSuites, type Suite, type TestState } from "./api";
+import { followRun, type Connection, type LiveRun } from "./live";
+
+const states: TestState[] = ["QUEUED", "LEASED", "PASSED", "FLAKY", "FAILED", "TIMED_OUT"];
+
+const connectionText: Record<Connection, string> = {
+  connecting: "Connecting…",
+  live: "Live",
+  reconnecting: "Connection lost, reconnecting…",
+  finished: "Finished",
+  missing: "Not found",
+};
+
+// The run on show is named in the address, as #/runs/12, so that a reload keeps it.
+function useRunID(): string {
+  return useSyncExternalStore(
+    (changed) => {
+      window.addEventListener("hashchange", changed);
+      return () => window.removeEventListener("hashchange", changed);
+    },
+    () => /^#\/runs\/([\w-]+)$/.exec(window.location.hash)?.[1] ?? "",
+  );
+}
+
 export function App() {
-  return <h1>flakefleet</h1>;
+  const id = useRunID();
+  return (
+    <main>
+      <h1>
+        <a href="#/">flakefleet</a>
+      </h1>
+      <StartRun />
+      {id && <RunView key={id} id={id} />}
+    </main>
+  );
+}
+
+function StartRun() {
+  const [suites, setSuites] = useState<Suite[]>([]);
+  const [chosen, setChosen] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    let timer: number | undefined;
+    getSuites().then(
+      (loaded) => {
+        if (!current) return;
+        setSuites(loaded);
+        setError("");
+      },
+      () => {
+        if (!current) return;
+        setError("The coordinator cannot be reached.");
+        timer = window.setTimeout(() => setAttempt((n) => n + 1), 3_000);
+      },
+    );
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [attempt]);
+
+  const suite = chosen || suites[0]?.name || "";
+
+  async function start(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const run = await createRun(suite);
+      window.location.hash = `#/runs/${run.id}`;
+    } catch (failure) {
+      setError(`Could not start the run: ${failure instanceof Error ? failure.message : String(failure)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={start}>
+      <label>
+        Suite{" "}
+        <select value={suite} onChange={(event) => setChosen(event.target.value)}>
+          {suites.map((s) => (
+            <option key={s.name} value={s.name}>
+              {s.name} ({s.tests} tests)
+            </option>
+          ))}
+        </select>
+      </label>
+      <button disabled={busy || !suite}>Start run</button>
+      {error && <span role="alert">{error}</span>}
+    </form>
+  );
+}
+
+function RunView({ id }: { id: string }) {
+  const [{ run, connection }, setLive] = useState<LiveRun>({ run: null, connection: "connecting" });
+  useEffect(() => followRun(id, setLive), [id]);
+
+  const tests = run?.tests ?? [];
+  return (
+    <section>
+      <header>
+        <h2>Run {id}</h2>
+        <span className={`connection ${connection}`} role="status">
+          {connectionText[connection]}
+        </span>
+      </header>
+      {connection === "missing" ? (
+        <p>
+          The coordinator has no run {id}. It may have restarted without keeping it. Start a new run.
+        </p>
+      ) : (
+        <>
+          <ul className="counts">
+            {states.map((state) => (
+              <li key={state} className={state} data-state={state}>
+                {state} <strong>{tests.filter((test) => test.state === state).length}</strong>
+              </li>
+            ))}
+          </ul>
+          <ul className="grid">
+            {tests.map((test) => (
+              <li key={test.id} className={test.state} data-id={test.id} data-state={test.state}>
+                <span className="name" title={test.name}>
+                  {test.name}
+                </span>
+                <span>{test.state}</span>
+                <span className="worker">{test.worker ?? "—"}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
 }

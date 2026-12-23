@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -13,8 +14,9 @@ import (
 	pb "github.com/matchalatte2609/flakefleet/proto/flakefleet/v1"
 )
 
-// Worker claims shards from the coordinator, runs their tests one at a time and
-// reports each result. It does not send heartbeats yet.
+// Worker claims shards from the coordinator, runs their tests in a pool of
+// goroutines and reports each result. It claims the next shard once the whole of
+// this one is done. It does not send heartbeats yet.
 type Worker struct {
 	ID     core.WorkerID
 	Client pb.CoordinatorServiceClient
@@ -22,6 +24,10 @@ type Worker struct {
 	Clock  core.Clock
 	// RetryDelay is how long to wait after a failed call to the coordinator.
 	RetryDelay time.Duration
+	// Parallel is how many tests run at once, so Runner must be safe for
+	// concurrent use if it is above 1. Zero or less means 1, which runs the
+	// tests in the order the shard gives them.
+	Parallel int
 }
 
 // Run works until ctx ends.
@@ -44,25 +50,49 @@ func (w *Worker) Run(ctx context.Context) {
 
 func (w *Worker) runShard(ctx context.Context, shard *pb.Shard) {
 	binary := core.Binary{Path: shard.GetBinaryPath(), Hash: shard.GetBinaryHash()}
-	for _, t := range shard.GetTests() {
-		result, err := w.Runner.Run(ctx, binary, core.Test{
-			ID:      core.TestID(t.GetTestId()),
-			Name:    t.GetName(),
-			Timeout: t.GetTimeout().AsDuration(),
-			Env:     t.GetEnv(),
+	// Dropping the shard kills the tests that are running and skips the rest.
+	shardCtx, drop := context.WithCancel(ctx)
+	defer drop()
+
+	tests := make(chan *pb.Test)
+	var pool sync.WaitGroup
+	for range min(max(w.Parallel, 1), len(shard.GetTests())) {
+		pool.Go(func() {
+			for t := range tests {
+				if shardCtx.Err() == nil && !w.runTest(ctx, shardCtx, shard.GetLease(), binary, t) {
+					drop()
+				}
+			}
 		})
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			// There is no outcome to report, so the test stays leased.
-			slog.Error("could not run test", "test", t.GetName(), "error", err)
-			continue
-		}
-		if !w.report(ctx, shard.GetLease(), result) {
-			return
-		}
 	}
+	for _, t := range shard.GetTests() {
+		tests <- t
+	}
+	close(tests)
+	pool.Wait()
+}
+
+// runTest runs one test under shardCtx and reports it under ctx, so that a
+// finished result is still sent after the shard is dropped. It returns false
+// when the worker should drop the shard.
+func (w *Worker) runTest(ctx, shardCtx context.Context, lease *pb.Lease, binary core.Binary, t *pb.Test) bool {
+	result, err := w.Runner.Run(shardCtx, binary, core.Test{
+		ID:      core.TestID(t.GetTestId()),
+		Name:    t.GetName(),
+		Timeout: t.GetTimeout().AsDuration(),
+		Env:     t.GetEnv(),
+	})
+	if err != nil {
+		// There is no outcome to report, so the test stays leased.
+		if shardCtx.Err() == nil {
+			slog.Error("could not run test", "test", t.GetName(), "error", err)
+		}
+		return true
+	}
+	if ctx.Err() != nil {
+		return true
+	}
+	return w.report(ctx, lease, result)
 }
 
 // report sends one result, retrying while the failure may be temporary. It

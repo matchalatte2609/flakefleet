@@ -4,9 +4,16 @@ GOLANGCI_LINT := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$
 BUF_VERSION := v1.76.0
 BUF := go run github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION)
 
-.PHONY: check fmt vet lint test proto build
+TEST_DATABASE_URL := postgres://flakefleet:flakefleet@127.0.0.1:$(or $(FLAKEFLEET_DB_PORT),5433)/flakefleet?sslmode=disable
+
+.PHONY: check check-db fmt vet lint test proto build
 
 check: vet lint test
+
+# The PostgreSQL tests are skipped unless FLAKEFLEET_TEST_DATABASE_URL is set.
+check-db:
+	docker compose up -d --wait
+	FLAKEFLEET_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 ./internal/store/...
 
 # Builds the three programs and the one-test sample suite into bin/.
 build:

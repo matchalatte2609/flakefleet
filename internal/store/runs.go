@@ -1,0 +1,150 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/matchalatte2609/flakefleet/internal/core"
+)
+
+// CreateRun implements core.Runs. The run and its shards appear all at once.
+func (s *Store) CreateRun(ctx context.Context, spec core.RunSpec) (core.Run, error) {
+	run := core.Run{BinaryHash: spec.Binary.Hash, RerunBudget: spec.RerunBudget, Created: s.now()}
+	err := inTx(ctx, s.pool, func(tx pgx.Tx) error {
+		var runID int64
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO runs (binary_path, binary_hash, rerun_budget, created)
+			VALUES ($1, $2, $3, $4)
+			RETURNING id`,
+			spec.Binary.Path, spec.Binary.Hash, spec.RerunBudget, run.Created).Scan(&runID); err != nil {
+			return err
+		}
+		run.ID = formatID[core.RunID](runID)
+
+		for _, tests := range spec.Shards {
+			if len(tests) == 0 {
+				continue
+			}
+			var shardID int64
+			if err := tx.QueryRow(ctx, `INSERT INTO shards (run_id) VALUES ($1) RETURNING id`, runID).
+				Scan(&shardID); err != nil {
+				return err
+			}
+			// A batch runs in order, so ids rise in the order of the tests.
+			batch := &pgx.Batch{}
+			for _, t := range tests {
+				batch.Queue(`
+					INSERT INTO tests (run_id, shard_id, name, timeout_ns, env)
+					VALUES ($1, $2, $3, $4, $5)`,
+					runID, shardID, t.Name, t.Timeout, t.Env)
+			}
+			if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return core.Run{}, fmt.Errorf("create run: %w", err)
+	}
+	return run, nil
+}
+
+// Run implements core.Runs.
+func (s *Store) Run(ctx context.Context, id core.RunID) (core.Run, error) {
+	notFound := fmt.Errorf("run %q: %w", id, core.ErrNotFound)
+	runID, ok := parseID(id)
+	if !ok {
+		return core.Run{}, notFound
+	}
+	run := core.Run{ID: id}
+	err := s.pool.QueryRow(ctx, `SELECT binary_hash, rerun_budget, created FROM runs WHERE id = $1`, runID).
+		Scan(&run.BinaryHash, &run.RerunBudget, &run.Created)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return core.Run{}, notFound
+	}
+	if err != nil {
+		return core.Run{}, fmt.Errorf("run %q: %w", id, err)
+	}
+	run.Created = run.Created.UTC()
+	return run, nil
+}
+
+// Tests implements core.Runs.
+func (s *Store) Tests(ctx context.Context, id core.RunID) ([]core.TestStatus, error) {
+	// Runs are never deleted by the store, so the two reads cannot disagree.
+	if _, err := s.Run(ctx, id); err != nil {
+		return nil, err
+	}
+	runID, _ := parseID(id)
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, run_id, name, state, worker FROM tests WHERE run_id = $1 ORDER BY id`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("tests of run %q: %w", id, err)
+	}
+	tests, err := pgx.CollectRows(rows, scanStatus)
+	if err != nil {
+		return nil, fmt.Errorf("tests of run %q: %w", id, err)
+	}
+	return tests, nil
+}
+
+// scanStatus reads the columns id, run_id, name, state and worker.
+func scanStatus(row pgx.CollectableRow) (core.TestStatus, error) {
+	var (
+		status    core.TestStatus
+		id, runID int64
+	)
+	err := row.Scan(&id, &runID, &status.Name, &status.State, &status.Worker)
+	status.ID = formatID[core.TestID](id)
+	status.RunID = formatID[core.RunID](runID)
+	return status, err
+}
+
+// Executions implements core.Runs.
+func (s *Store) Executions(ctx context.Context, id core.TestID) ([]core.Execution, error) {
+	notFound := fmt.Errorf("test %q: %w", id, core.ErrNotFound)
+	testID, ok := parseID(id)
+	if !ok {
+		return nil, notFound
+	}
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tests WHERE id = $1)`, testID).
+		Scan(&exists); err != nil {
+		return nil, fmt.Errorf("test %q: %w", id, err)
+	}
+	if !exists {
+		return nil, notFound
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT outcome, duration_ns, output, worker, attempt, recorded_at
+		FROM executions WHERE test_id = $1 ORDER BY id`, testID)
+	if err != nil {
+		return nil, fmt.Errorf("executions of test %q: %w", id, err)
+	}
+	executions, err := pgx.AppendRows([]core.Execution(nil), rows,
+		func(row pgx.CollectableRow) (core.Execution, error) {
+			e := core.Execution{Result: core.Result{TestID: id}}
+			err := row.Scan(&e.Outcome, &e.Duration, &e.Output, &e.Worker, &e.Attempt, &e.RecordedAt)
+			e.RecordedAt = e.RecordedAt.UTC()
+			return e, err
+		})
+	if err != nil {
+		return nil, fmt.Errorf("executions of test %q: %w", id, err)
+	}
+	return executions, nil
+}
+
+// History implements core.Runs.
+func (s *Store) History(ctx context.Context, binaryHash, testName string) ([]core.Outcome, error) {
+	history, err := outcomes(ctx, s.pool,
+		`SELECT outcome FROM executions WHERE binary_hash = $1 AND test_name = $2 ORDER BY id`,
+		binaryHash, testName)
+	if err != nil {
+		return nil, fmt.Errorf("history of %q: %w", testName, err)
+	}
+	return history, nil
+}

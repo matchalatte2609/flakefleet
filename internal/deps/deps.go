@@ -4,7 +4,6 @@ package deps
 
 import (
 	// Blank imports on purpose: they stop go mod tidy from dropping these modules.
-	_ "github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/modelcontextprotocol/go-sdk/mcp"
 	_ "github.com/prometheus/client_golang/prometheus"
 	_ "github.com/prometheus/client_golang/prometheus/promhttp"

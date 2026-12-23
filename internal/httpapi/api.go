@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 
@@ -42,19 +45,75 @@ type Test struct {
 	Worker core.WorkerID  `json:"worker,omitempty"`
 }
 
+// SuiteList is the answer to GET /api/suites, ordered by name.
+type SuiteList struct {
+	Suites []SuiteInfo `json:"suites"`
+}
+
+// SuiteInfo is one suite that a run can be created from.
+type SuiteInfo struct {
+	Name  string `json:"name"`
+	Tests int    `json:"tests"`
+}
+
 type api struct {
 	runs        core.Runs
 	suites      map[string]Suite
 	rerunBudget int
+
+	events   core.Events
+	clock    core.Clock
+	shutdown context.Context
+	// epoch tells the event IDs of this handler apart from those of an earlier
+	// process, whose Seq numbers started over.
+	epoch string
+}
+
+// Option changes what NewHandler returns.
+type Option func(*api)
+
+// WithEvents adds GET /api/runs/{id}/events, the live stream of a run.
+func WithEvents(events core.Events) Option {
+	return func(a *api) { a.events = events }
+}
+
+// WithShutdown ends every open event stream when ctx ends. Without it an open
+// stream keeps http.Server.Shutdown waiting until its own deadline.
+func WithShutdown(ctx context.Context) Option {
+	return func(a *api) { a.shutdown = ctx }
+}
+
+// WithClock sets the clock that paces the pings of event streams. The default
+// is core.SystemClock.
+func WithClock(clock core.Clock) Option {
+	return func(a *api) { a.clock = clock }
 }
 
 // NewHandler returns the JSON API.
-func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int) http.Handler {
-	a := &api{runs: runs, suites: suites, rerunBudget: rerunBudget}
+func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int, options ...Option) http.Handler {
+	a := &api{
+		runs: runs, suites: suites, rerunBudget: rerunBudget,
+		clock: core.SystemClock{}, shutdown: context.Background(), epoch: rand.Text(),
+	}
+	for _, option := range options {
+		option(a)
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/suites", a.listSuites)
 	mux.HandleFunc("POST /api/runs", a.create)
 	mux.HandleFunc("GET /api/runs/{id}", a.get)
+	if a.events != nil {
+		mux.HandleFunc("GET /api/runs/{id}/events", a.stream)
+	}
 	return mux
+}
+
+func (a *api) listSuites(w http.ResponseWriter, _ *http.Request) {
+	out := SuiteList{Suites: []SuiteInfo{}}
+	for _, name := range slices.Sorted(maps.Keys(a.suites)) {
+		out.Suites = append(out.Suites, SuiteInfo{Name: name, Tests: len(a.suites[name].Tests)})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *api) create(w http.ResponseWriter, r *http.Request) {

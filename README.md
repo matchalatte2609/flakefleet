@@ -35,7 +35,7 @@ docker compose up -d --wait   # PostgreSQL on 127.0.0.1:5433
 docker compose down
 ```
 
-Set `FLAKEFLEET_DB_PORT` to use another port.
+Set `FLAKEFLEET_DB_PORT` to use another port. `make check-db` runs the PostgreSQL tests.
 
 ### Web UI
 

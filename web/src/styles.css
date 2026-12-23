@@ -1,0 +1,93 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+main {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+h1 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+form,
+header,
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+ul {
+  padding: 0;
+  list-style: none;
+}
+
+.connection {
+  border: 1px solid;
+  border-radius: 1rem;
+  padding: 0.1rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.connection.reconnecting,
+.connection.missing {
+  background: #b45309;
+  color: #fff;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.5rem;
+}
+
+.grid li {
+  display: flex;
+  flex-direction: column;
+  border-left: 0.4rem solid var(--state);
+  border-radius: 0.25rem;
+  padding: 0.4rem 0.6rem;
+  background: color-mix(in srgb, var(--state) 18%, transparent);
+  font-size: 0.8rem;
+}
+
+.counts li {
+  border-bottom: 0.2rem solid var(--state);
+  font-size: 0.85rem;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.worker {
+  opacity: 0.7;
+}
+
+.QUEUED {
+  --state: #6b7280;
+}
+.LEASED {
+  --state: #2563eb;
+}
+.PASSED {
+  --state: #16a34a;
+}
+.FLAKY {
+  --state: #d97706;
+}
+.FAILED {
+  --state: #dc2626;
+}
+.TIMED_OUT {
+  --state: #9333ea;
+}

@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** list the M3 lane steps, then start wave 1 (M2 is done)
+**Next step:** list the M4 steps, then do the first (M3 is done once CI passes)
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -21,7 +21,19 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 - [x] M2.3 `coordinator` and `worker` commands, with a small HTTP API to create and read a run
 - [x] M2.4 `ff run`, and an end-to-end test with separate processes
 ## M3 Wave 1: A queue, B worker, C live page (helpers)
+- [x] M3.0 Test database for local runs and CI (main agent)
+- [x] M3-A PostgreSQL store that passes the `core.Store` contract
+- [x] M3-B Worker pool, process-group timeouts, first 40 sample tests
+- [x] M3-C JSON API, event stream with resume, web run page on fake data
 ## M4 Integrate
+Left over from M3, to cover when listing the steps:
+- `cmd/coordinator`: use `store.New` (after `store.Migrate`), and share one `Events` between `rpc` and
+  `httpapi.NewHandler` with `WithEvents` and `WithShutdown`. Until then the page cannot update live.
+- `cmd/worker`: a `-parallel` flag for `Worker.Parallel`.
+- The 40 samples are in `corpus/testdata/shop`. Hanging ones need a short `-test-timeout`.
+- `rpc` publishes events with no ordering between calls, so a late `QUEUED` could follow a newer `LEASED`.
+- `core.Events` should say what `Subscribe` does about discarded events. `fake.Events` keeps them all.
+- Nothing serves `web/dist` yet (M7-C or M8).
 ## M5 Wave 2: A recovery, B flake detection, C telemetry (helpers)
 ## M6 Experiments and results
 ## M7 Wave 3: A cache, B MCP tools, C Kubernetes and demo limits (helpers)
