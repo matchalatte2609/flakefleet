@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/matchalatte2609/flakefleet/corpus"
+	"github.com/matchalatte2609/flakefleet/internal/core"
 )
 
 func TestPercentile(t *testing.T) {
@@ -67,6 +70,47 @@ func TestBenchQueue(t *testing.T) {
 	for _, row := range got.Results {
 		if row.Claims != 40 || row.P50MS <= 0 || row.P99MS < row.P50MS {
 			t.Errorf("row = %+v", row)
+		}
+	}
+}
+
+// scripted answers each execution with the next outcome of its list.
+type scripted struct{ outcomes []core.Outcome }
+
+func (s *scripted) Run(context.Context, core.Binary, core.Test) (core.Result, error) {
+	next := s.outcomes[0]
+	s.outcomes = s.outcomes[1:]
+	return core.Result{Outcome: next, Duration: time.Second}, nil
+}
+
+func TestFlakeTally(t *testing.T) {
+	const pass, fail = core.OutcomePassed, core.OutcomeFailed
+	// A flaky test that passes on its third rerun is caught only with that many.
+	var flaky corpus.Entry
+	for _, e := range corpus.Key() {
+		if e.Kind == corpus.KindFlaky && e.FailureRate == 0.5 {
+			flaky = e
+			break
+		}
+	}
+	runner := &scripted{outcomes: []core.Outcome{fail, fail, fail, pass, fail}}
+	executions, err := runUntilPass(context.Background(), runner, core.Binary{}, core.Test{}, 10)
+	if err != nil || len(executions) != 4 {
+		t.Fatalf("executions = %v, %v", executions, err)
+	}
+	reps := [][]history{{{name: flaky.Name, executions: executions}}}
+
+	for budget, want := range map[int]struct {
+		recall, extra float64
+		failed        int
+	}{1: {0, 100, 1}, 3: {1, 300, 0}, 10: {1, 300, 0}} {
+		row, err := tallyBudget(reps, budget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if row.Recall != want.recall || row.ExtraExecutionsPct != want.extra || row.ExtraTimePct != want.extra ||
+			len(row.ByRate) != 1 || row.ByRate[0].ReportedAs.Failed != want.failed {
+			t.Errorf("budget %d: %+v", budget, row)
 		}
 	}
 }

@@ -1,0 +1,280 @@
+{
+  "experiment": "flake",
+  "recorded": "2026-12-23T04:43:24Z",
+  "command": "ff bench flake -budgets 1,3,5,10 -parallel 32 -timeout 5s -reps 100",
+  "machine": {
+    "os": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3 Pro",
+    "cpus": 11,
+    "go": "go1.26.4"
+  },
+  "repetitions": 100,
+  "notes": [
+    "The 200 sample tests, run by the worker's process runner, 32 at once, with a 5s time limit. No coordinator or database: the detector's verdict depends only on a test's outcomes.",
+    "Every budget is judged on the same executions, and each repetition starts with no history.",
+    "A repetition is one run of every test. Recall is per run: a flaky test that passes at once is not rerun, so it cannot be caught."
+  ],
+  "results": [
+    {
+      "budget": 1,
+      "precision": 1,
+      "recall": 0.1119,
+      "by_rate": [
+        {
+          "failure_rate": 0.01,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 12,
+            "passed": 888,
+            "failed": 0
+          },
+          "recall": 0.0133,
+          "expected_recall": 0.0099
+        },
+        {
+          "failure_rate": 0.05,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 37,
+            "passed": 860,
+            "failed": 3
+          },
+          "recall": 0.0411,
+          "expected_recall": 0.0475
+        },
+        {
+          "failure_rate": 0.125,
+          "trials": 100,
+          "reported_as": {
+            "flaky": 5,
+            "passed": 93,
+            "failed": 2
+          },
+          "recall": 0.05,
+          "expected_recall": 0.1094
+        },
+        {
+          "failure_rate": 0.2,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 145,
+            "passed": 720,
+            "failed": 35
+          },
+          "recall": 0.1611,
+          "expected_recall": 0.16
+        },
+        {
+          "failure_rate": 0.5,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 215,
+            "passed": 445,
+            "failed": 240
+          },
+          "recall": 0.2389,
+          "expected_recall": 0.25
+        }
+      ],
+      "extra_executions_pct": 17.5,
+      "extra_time_pct": 72.7,
+      "extra_time_without_hangs_pct": 1.6
+    },
+    {
+      "budget": 3,
+      "precision": 1,
+      "recall": 0.1751,
+      "by_rate": [
+        {
+          "failure_rate": 0.01,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 12,
+            "passed": 888,
+            "failed": 0
+          },
+          "recall": 0.0133,
+          "expected_recall": 0.01
+        },
+        {
+          "failure_rate": 0.05,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 40,
+            "passed": 860,
+            "failed": 0
+          },
+          "recall": 0.0444,
+          "expected_recall": 0.05
+        },
+        {
+          "failure_rate": 0.125,
+          "trials": 100,
+          "reported_as": {
+            "flaky": 7,
+            "passed": 93,
+            "failed": 0
+          },
+          "recall": 0.07,
+          "expected_recall": 0.1248
+        },
+        {
+          "failure_rate": 0.2,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 178,
+            "passed": 720,
+            "failed": 2
+          },
+          "recall": 0.1978,
+          "expected_recall": 0.1984
+        },
+        {
+          "failure_rate": 0.5,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 411,
+            "passed": 445,
+            "failed": 44
+          },
+          "recall": 0.4567,
+          "expected_recall": 0.4375
+        }
+      ],
+      "extra_executions_pct": 47.5,
+      "extra_time_pct": 218.1,
+      "extra_time_without_hangs_pct": 4.3
+    },
+    {
+      "budget": 5,
+      "precision": 1,
+      "recall": 0.1857,
+      "by_rate": [
+        {
+          "failure_rate": 0.01,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 12,
+            "passed": 888,
+            "failed": 0
+          },
+          "recall": 0.0133,
+          "expected_recall": 0.01
+        },
+        {
+          "failure_rate": 0.05,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 40,
+            "passed": 860,
+            "failed": 0
+          },
+          "recall": 0.0444,
+          "expected_recall": 0.05
+        },
+        {
+          "failure_rate": 0.125,
+          "trials": 100,
+          "reported_as": {
+            "flaky": 7,
+            "passed": 93,
+            "failed": 0
+          },
+          "recall": 0.07,
+          "expected_recall": 0.125
+        },
+        {
+          "failure_rate": 0.2,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 180,
+            "passed": 720,
+            "failed": 0
+          },
+          "recall": 0.2,
+          "expected_recall": 0.1999
+        },
+        {
+          "failure_rate": 0.5,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 448,
+            "passed": 445,
+            "failed": 7
+          },
+          "recall": 0.4978,
+          "expected_recall": 0.4844
+        }
+      ],
+      "extra_executions_pct": 75.8,
+      "extra_time_pct": 363.3,
+      "extra_time_without_hangs_pct": 6.8
+    },
+    {
+      "budget": 10,
+      "precision": 1,
+      "recall": 0.1876,
+      "by_rate": [
+        {
+          "failure_rate": 0.01,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 12,
+            "passed": 888,
+            "failed": 0
+          },
+          "recall": 0.0133,
+          "expected_recall": 0.01
+        },
+        {
+          "failure_rate": 0.05,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 40,
+            "passed": 860,
+            "failed": 0
+          },
+          "recall": 0.0444,
+          "expected_recall": 0.05
+        },
+        {
+          "failure_rate": 0.125,
+          "trials": 100,
+          "reported_as": {
+            "flaky": 7,
+            "passed": 93,
+            "failed": 0
+          },
+          "recall": 0.07,
+          "expected_recall": 0.125
+        },
+        {
+          "failure_rate": 0.2,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 180,
+            "passed": 720,
+            "failed": 0
+          },
+          "recall": 0.2,
+          "expected_recall": 0.2
+        },
+        {
+          "failure_rate": 0.5,
+          "trials": 900,
+          "reported_as": {
+            "flaky": 455,
+            "passed": 445,
+            "failed": 0
+          },
+          "recall": 0.5056,
+          "expected_recall": 0.4995
+        }
+      ],
+      "extra_executions_pct": 145.9,
+      "extra_time_pct": 726.4,
+      "extra_time_without_hangs_pct": 12.9
+    }
+  ]
+}

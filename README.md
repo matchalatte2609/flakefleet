@@ -48,7 +48,9 @@ export FLAKEFLEET_DATABASE_URL='postgres://flakefleet:flakefleet@127.0.0.1:5433/
 `ff bench` measures the system and writes a results file under `results/`, which records the
 machine and the number of repetitions. `queue` times claims against PostgreSQL, and `scaling`
 times a run with 1, 2, 4 and 8 workers (about 12 minutes). `scheduling` compares arrival order
-with longest-first over 20 repetitions (`-reps 20`, about 20 minutes). Run `make build` first, and leave
+with longest-first over 20 repetitions (`-reps 20`, about 20 minutes). `flake` scores the
+rerun detector against the sample tests' answer key with 1, 3, 5 and 10 reruns, and needs no
+database. Run `make build` first, and leave
 the machine idle:
 
 ```sh
@@ -57,6 +59,7 @@ export FLAKEFLEET_DATABASE_URL='postgres://flakefleet:flakefleet@127.0.0.1:5433/
 bin/ff bench queue -note 'say here where the database runs'
 bin/ff bench scaling -note 'say here where the database runs'
 bin/ff bench scheduling -reps 20 -note 'say here where the database runs'
+bin/ff bench flake -reps 100
 ```
 
 ## Development

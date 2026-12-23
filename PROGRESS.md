@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M6.4
+**Next step:** M6.5
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -49,7 +49,7 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
 - [x] M6.1 `ff bench`, its results files in `results/`, and the queue experiment (1, 8 and 32 claimers)
 - [x] M6.2 Scaling: 1, 2, 4 and 8 workers, sleeping and CPU-heavy tests reported separately
 - [x] M6.3 Scheduling: arrival order against longest-first, median of 20 runs
-- [ ] M6.4 Flake detection: rerun budgets 1, 3, 5 and 10; precision, recall and extra compute
+- [x] M6.4 Flake detection: rerun budgets 1, 3, 5 and 10; precision, recall and extra compute
 - [ ] M6.5 Crash safety: 1,000 runs with workers killed at random; lost results, duplicate executions,
   recovery time p50 and p99
 - [ ] M6.6 README table of the measured numbers, weak results included
@@ -90,3 +90,6 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
   latest 30 s after their time limit. The one-trace check across real processes was done by hand; the
   automated one (`internal/telemetry`) runs in one process. All 200 samples took 34 s on 4 workers of 4,
   and the timeline took about 25 ms per 40-test run on PostgreSQL.
+- M6.4: the default rerun budget stays 5. In one run, recall cannot exceed a test's failure rate, and more
+  reruns hardly raise it past 3; what they buy is fewer flaky tests taken for real failures (of 900 trials
+  of the 50% tests: 240, 44, 7 and 0 at budgets 1, 3, 5 and 10). `History` across runs was not measured.

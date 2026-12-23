@@ -89,7 +89,8 @@ func ms(d time.Duration) float64 {
 const benchUsage = `usage: ff bench <experiment> [-database URL] [-reps n] [-note text] [-out file]
   queue       [-claimers list] [-shards n]
   scaling     [-workers list] [-suites list] [-bin dir]
-  scheduling  [-workers n] [-parallel list] [-bin dir]`
+  scheduling  [-workers n] [-parallel list] [-bin dir]
+  flake       [-budgets list] [-parallel n] [-timeout duration] [-bin dir]   (no database)`
 
 // experiment runs one experiment, printing as it goes.
 type experiment func(ctx context.Context, database string, reps int, out io.Writer) (report, error)
@@ -112,6 +113,7 @@ func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	out := flags.String("out", "results/"+name+".json", "results file")
 	note := flags.String("note", "", "what the program cannot see, such as where the database runs")
 
+	needsDatabase := true
 	// prepare reads the experiment's own flags, and describes them for the file.
 	var prepare func() (experiment, string, error)
 	switch name {
@@ -157,6 +159,24 @@ func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			}
 			return run, fmt.Sprintf("-workers %d -parallel %s", *workers, *parallel), err
 		}
+	case "flake":
+		needsDatabase = false
+		budgets := flags.String("budgets", "1,3,5,10", "rerun budgets to compare")
+		parallel := flags.Int("parallel", 32, "tests at once")
+		timeout := flags.Duration("timeout", 5*time.Second, "time limit of one test")
+		bin := flags.String("bin", "bin", "directory with the sample suites")
+		prepare = func() (experiment, string, error) {
+			levels, err := numbers(*budgets)
+			if err == nil && (*parallel < 1 || *timeout <= 0) {
+				err = errors.New("-parallel and -timeout must be above zero")
+			}
+			run := func(ctx context.Context, _ string, reps int, out io.Writer) (report, error) {
+				return benchFlake(ctx, flakiness{
+					bin: *bin, budgets: levels, parallel: *parallel, timeout: *timeout, reps: reps,
+				}, out)
+			}
+			return run, fmt.Sprintf("-budgets %s -parallel %d -timeout %s", *budgets, *parallel, *timeout), err
+		}
 	default:
 		return usage("unknown experiment " + name)
 	}
@@ -171,7 +191,7 @@ func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	switch {
 	case err != nil:
 		return usage(err)
-	case *database == "":
+	case needsDatabase && *database == "":
 		return usage("a database is required")
 	case *reps < 1 || flags.NArg() != 0:
 		return usage("-reps must be at least 1, and no other arguments are taken")
