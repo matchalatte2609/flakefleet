@@ -122,8 +122,8 @@ func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int, option
 	for _, option := range options {
 		option(a)
 	}
-	if a.limiter != nil && (a.limiter.Aborter == nil || a.events == nil) {
-		panic("httpapi: WithLimits needs an Aborter and WithEvents")
+	if a.limiter != nil && a.limiter.Aborter == nil {
+		panic("httpapi: WithLimits needs an Aborter")
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/suites", a.listSuites)

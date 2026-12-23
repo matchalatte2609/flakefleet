@@ -11,8 +11,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -54,6 +56,16 @@ func run(ctx context.Context) error {
 		"PostgreSQL URL; defaults to $FLAKEFLEET_DATABASE_URL, and with neither, runs are kept in memory")
 	otlp := flag.String("otlp", "", "OTLP gRPC receiver for traces, as host:port or URL; none by default")
 	order := flag.String("order", "longest", "how a run is scheduled: longest known test first, or arrival order")
+	web := flag.String("web", "", "directory of the built web page to serve, such as web/dist; none by default")
+	demo := flag.Bool("demo", false, "limit each visitor to one run at a time, and each run to 60 s")
+	metrics := flag.String("metrics", "", "address to serve GET /metrics on, such as 127.0.0.1:9090; none by default")
+	var proxies []netip.Prefix
+	flag.Func("trusted-proxy", "CIDR of the reverse proxy whose X-Forwarded-For names the visitor (repeatable)",
+		func(v string) error {
+			prefix, err := netip.ParsePrefix(v)
+			proxies = append(proxies, prefix)
+			return err
+		})
 	paths := map[string]string{}
 	flag.Func("suite", "name=path of a compiled test binary (repeatable)", func(v string) error {
 		name, path, ok := strings.Cut(v, "=")
@@ -64,11 +76,17 @@ func run(ctx context.Context) error {
 		return nil
 	})
 	flag.Parse()
+	var options []httpapi.Option
 	if len(paths) == 0 {
 		return errors.New("give at least one -suite name=path")
 	}
+	if *web != "" {
+		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {
+			return fmt.Errorf("-web: %w (build the page with npm run build)", err)
+		}
+		options = append(options, httpapi.WithWeb(os.DirFS(*web)))
+	}
 
-	options := []httpapi.Option{}
 	switch *order {
 	case "longest":
 		options = append(options, httpapi.WithSharder(sched.LongestFirst))
@@ -120,15 +138,23 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	events := fake.NewEvents()
+	events := httpapi.NewEvents(0)
 	grpcServer := grpc.NewServer(tel.ServerOption())
 	coordinator := rpc.NewServer(runs, events, clock,
 		rpc.Config{LeaseTTL: 15 * time.Second, RetryAfter: 500 * time.Millisecond})
 	pb.RegisterCoordinatorServiceServer(grpcServer, coordinator)
 	options = append(options, httpapi.WithEvents(events), httpapi.WithShutdown(ctx))
+	if *demo {
+		// The rpc server, not the store: it publishes what an abort changes in order.
+		options = append(options, httpapi.WithLimits(httpapi.Limits{Aborter: coordinator, TrustedProxies: proxies}))
+	}
+	stopMetrics, err := tel.ServeMetrics(*metrics)
+	if err != nil {
+		return err
+	}
+	defer stopMetrics()
 	httpServer := &http.Server{
-		// Also serves GET /metrics, which has no authentication either.
-		Handler:           tel.HTTP(httpapi.NewHandler(runs, suites, core.DefaultRerunBudget, options...)),
+		Handler:           tel.Instrument(httpapi.NewHandler(runs, suites, core.DefaultRerunBudget, options...)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

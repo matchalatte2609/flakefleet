@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -66,6 +67,11 @@ func TestEndToEnd(t *testing.T) {
 		t.Errorf("unknown suite exited %d:\n%s", code, out)
 	}
 	checkStream(ctx, t, "http://"+httpAddr+"/api/runs/1/events")
+	// The same binary again: its clean pass comes from the cache, with no worker.
+	out, code = ff("run", "-api", "http://"+httpAddr, "-wait", "30s", "-cache", "smoke")
+	if code != 0 || !strings.Contains(out, "PASSED     TestHello  (cached)") {
+		t.Errorf("cached run exited %d:\n%s", code, out)
+	}
 
 	if database == "" {
 		return
@@ -462,5 +468,74 @@ func TestBenchCrash(t *testing.T) {
 	row := got.Results[0]
 	if row.Tests != 60 || row.Kills == 0 || row.Stranded == 0 || row.Lost != 0 || row.Twice != 0 || row.Started < 60 {
 		t.Errorf("results file:\n%s", body)
+	}
+}
+
+// The tools an agent uses, over stdio as an agent would, against a real run.
+func TestMCPExplainsAFailedRun(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := build(ctx, t, "./testdata/broken", "broken.test")
+	t.Setenv("FLAKEFLEET_DATABASE_URL", newSchema(ctx, t))
+	grpcAddr, httpAddr := startCoordinator(ctx, t, dir, "-suite", "broken="+filepath.Join(dir, "broken.test"))
+	start(ctx, t, dir, "worker", "-coordinator", grpcAddr, "-id", "w1")
+	api := "http://" + httpAddr
+	printed, err := exec.CommandContext(ctx, filepath.Join(dir, "ff"), "run", "-api", api, "broken").CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("ff run: %v\n%s", err, printed)
+	}
+
+	agent := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := agent.Connect(ctx, &mcp.CommandTransport{
+		Command: exec.CommandContext(ctx, filepath.Join(dir, "ff"), "mcp", "-api", api),
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = session.Close() }()
+	ask := func(tool string, args map[string]any) string {
+		t.Helper()
+		result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+		if err != nil || result.IsError || len(result.Content) != 1 {
+			t.Fatalf("%s: %+v, %v", tool, result, err)
+		}
+		text, ok := result.Content[0].(*mcp.TextContent)
+		if !ok {
+			t.Fatalf("%s: %T", tool, result.Content[0])
+		}
+		return text.Text
+	}
+	for tool, args := range map[string]map[string]any{
+		"list_failures":   {"run_id": 1},
+		"get_attempt_log": {"run_id": 1, "test": "TestTotal"},
+		"flake_history":   {"run_id": 1, "test": "TestTotal"},
+	} {
+		got := ask(tool, args)
+		if !strings.Contains(got, "TestTotal") || tool != "flake_history" && !strings.Contains(got, "total = 4, want 5") {
+			t.Errorf("%s answered %s", tool, got)
+		}
+	}
+}
+
+// The one-test suite stands in for the suites of the cache experiment.
+func TestBenchCache(t *testing.T) {
+	database := os.Getenv("FLAKEFLEET_TEST_DATABASE_URL")
+	if database == "" {
+		t.Skip("FLAKEFLEET_TEST_DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := build(ctx, t, "./testdata/smoke", "mixed.test")
+	t.Setenv("FLAKEFLEET_DATABASE_URL", database)
+	out := filepath.Join(dir, "cache.json")
+	printed, err := exec.CommandContext(ctx, filepath.Join(dir, "ff"), "bench", "cache",
+		"-bin", dir, "-suites", "mixed", "-workers", "1", "-reps", "1", "-out", out).CombinedOutput()
+	if err != nil {
+		t.Fatalf("ff bench: %v\n%s", err, printed)
+	}
+	body, err := os.ReadFile(out)
+	if err != nil || !strings.Contains(string(body), `"hit_rate_pct": 100`) {
+		t.Errorf("results file: %v\n%s", err, body)
 	}
 }

@@ -52,7 +52,7 @@ func benchScheduling(ctx context.Context, cfg scheduling, out io.Writer) (report
 					return report{}, fmt.Errorf("%s order, -parallel %d: %w", order, parallel, err)
 				}
 				// Without this, a sharder that was never used would look like a result.
-				if reordered := !slices.Equal(run.names, run.warmUpName); reordered != (order == "longest") {
+				if reordered := !slices.Equal(run.names, run.warmUpNames); reordered != (order == "longest") {
 					return report{}, errors.New(order + " order did not schedule as expected")
 				}
 				key := fmt.Sprintf("%s/%d", order, parallel)

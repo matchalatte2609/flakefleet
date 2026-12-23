@@ -1,0 +1,50 @@
+{
+  "experiment": "cache",
+  "recorded": "2026-12-23T05:57:12Z",
+  "command": "ff bench cache -suites mixed,shop,library -workers 4 -parallel 4 -reps 5",
+  "machine": {
+    "os": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3 Pro",
+    "cpus": 11,
+    "go": "go1.26.4"
+  },
+  "repetitions": 5,
+  "notes": [
+    "A first run on an empty database and then the same run again, both asking for the cache, with 4 workers of 4 tests at once and a 5 s time limit per test.",
+    "mixed holds only passing tests. The other suites also hold failing, hanging and flaky ones, which are never cached and run again with all their reruns.",
+    "PostgreSQL in Docker Desktop on the same machine."
+  ],
+  "results": [
+    {
+      "suite": "mixed",
+      "tests": 160,
+      "cached": 160,
+      "passed_cleanly_first": 160,
+      "hit_rate_pct": 100,
+      "first_median_s": 4.318,
+      "second_median_s": 0.035,
+      "time_saved_pct": 99.2
+    },
+    {
+      "suite": "shop",
+      "tests": 40,
+      "cached": 32,
+      "passed_cleanly_first": 32,
+      "hit_rate_pct": 80,
+      "first_median_s": 30.339,
+      "second_median_s": 30.562,
+      "time_saved_pct": -0.7
+    },
+    {
+      "suite": "library",
+      "tests": 40,
+      "cached": 33,
+      "passed_cleanly_first": 33,
+      "hit_rate_pct": 82.5,
+      "first_median_s": 1.616,
+      "second_median_s": 0.435,
+      "time_saved_pct": 73.1
+    }
+  ]
+}

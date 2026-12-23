@@ -1,5 +1,5 @@
-// Command ff submits a suite to the coordinator and follows the run, and runs
-// the experiments (ff bench).
+// Command ff submits a suite to the coordinator and follows the run, serves the
+// tools of an LLM agent (ff mcp), and runs the experiments (ff bench).
 //
 // ff run exits 0 when no test failed, 1 when a test failed or timed out, and 2 when
 // the run could not be followed to the end.
@@ -28,7 +28,10 @@ const (
 	exitError  = 2
 )
 
-const usage = "usage: ff run [-api URL] [-wait duration] <suite>\n       ff bench <experiment> [flags]"
+const usage = "usage: ff run [-api URL] [-wait duration] [-cache] <suite>\n" +
+	"       ff mcp [-api URL]\n       ff bench <experiment> [flags]"
+
+const defaultAPI = "http://127.0.0.1:8080"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -41,13 +44,17 @@ func command(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "bench" {
 		return bench(ctx, args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "mcp" {
+		return serveMCP(ctx, args[1:], stderr)
+	}
 	if len(args) == 0 || args[0] != "run" {
 		_, _ = fmt.Fprintln(stderr, usage)
 		return exitError
 	}
 	flags := flag.NewFlagSet("ff run", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	api := flags.String("api", "http://127.0.0.1:8080", "address of the coordinator's API")
+	api := flags.String("api", defaultAPI, "address of the coordinator's API")
+	cache := flags.Bool("cache", false, "take earlier clean passes of the same binary instead of running them")
 	wait := flags.Duration("wait", 5*time.Minute, "give up after this long")
 	if err := flags.Parse(args[1:]); err != nil {
 		return exitError
@@ -59,7 +66,7 @@ func command(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	ctx, cancel := context.WithTimeout(ctx, *wait)
 	defer cancel()
-	c := client{base: strings.TrimSuffix(*api, "/"), clock: core.SystemClock{}, poll: 200 * time.Millisecond}
+	c := client{base: strings.TrimSuffix(*api, "/"), clock: core.SystemClock{}, poll: 200 * time.Millisecond, cache: *cache}
 	code, err := c.run(ctx, flags.Arg(0), stdout)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "ff:", err)
@@ -72,11 +79,12 @@ type client struct {
 	base  string
 	clock core.Clock
 	poll  time.Duration
+	cache bool
 }
 
 // run creates a run of the suite and prints each test as it finishes.
 func (c client) run(ctx context.Context, suite string, out io.Writer) (int, error) {
-	body, err := json.Marshal(httpapi.CreateRunRequest{Suite: suite})
+	body, err := json.Marshal(httpapi.CreateRunRequest{Suite: suite, Cache: c.cache})
 	if err != nil {
 		return 0, err
 	}
@@ -90,6 +98,7 @@ func (c client) run(ctx context.Context, suite string, out io.Writer) (int, erro
 
 	printed := map[core.TestID]bool{}
 	count := map[core.TestState]int{}
+	cached := 0
 	for {
 		for _, t := range run.Tests {
 			if !t.State.Final() || printed[t.ID] {
@@ -97,7 +106,12 @@ func (c client) run(ctx context.Context, suite string, out io.Writer) (int, erro
 			}
 			printed[t.ID] = true
 			count[t.State]++
-			if _, err := fmt.Fprintf(out, "%-9s  %s  (%s)\n", t.State, t.Name, t.Worker); err != nil {
+			by := string(t.Worker)
+			if t.Cached {
+				by = "cached"
+				cached++
+			}
+			if _, err := fmt.Fprintf(out, "%-9s  %s  (%s)\n", t.State, t.Name, by); err != nil {
 				return 0, err
 			}
 		}
@@ -114,8 +128,12 @@ func (c client) run(ctx context.Context, suite string, out io.Writer) (int, erro
 		}
 	}
 
-	_, err = fmt.Fprintf(out, "%d passed, %d flaky, %d failed, %d timed out\n",
-		count[core.StatePassed], count[core.StateFlaky], count[core.StateFailed], count[core.StateTimedOut])
+	note := ""
+	if cached > 0 {
+		note = fmt.Sprintf(" (%d of the passes from the cache)", cached)
+	}
+	_, err = fmt.Fprintf(out, "%d passed, %d flaky, %d failed, %d timed out%s\n",
+		count[core.StatePassed], count[core.StateFlaky], count[core.StateFailed], count[core.StateTimedOut], note)
 	if count[core.StateFailed]+count[core.StateTimedOut] > 0 {
 		return exitFailed, err
 	}

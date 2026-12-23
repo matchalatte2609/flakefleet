@@ -236,10 +236,6 @@ func TestTimeLimit(t *testing.T) {
 	d := newDemo(t, httpapi.Limits{})
 	d.store.failures = 1
 	id := d.want(http.StatusCreated, "203.0.113.5:1")
-	events, err := d.events.Subscribe(t.Context(), id, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	d.clock.Advance(httpapi.DefaultTimeLimit - time.Nanosecond)
 	select {
@@ -261,22 +257,16 @@ func TestTimeLimit(t *testing.T) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	for range 2 {
-		ev, ok := read(t, events)
-		if !ok || ev.State != core.StateTimedOut || ev.RunID != id || ev.At.IsZero() {
-			t.Fatalf("event = %+v, %t", ev, ok)
-		}
-	}
 	d.want(http.StatusCreated, "203.0.113.5:1")
 }
 
-func TestLimitsNeedEvents(t *testing.T) {
+func TestLimitsNeedAnAborter(t *testing.T) {
 	defer func() {
 		if recover() == nil {
-			t.Error("no panic without events")
+			t.Error("no panic without an Aborter")
 		}
 	}()
-	httpapi.NewHandler(newStubAborter(), nil, 0, httpapi.WithLimits(httpapi.Limits{Aborter: newStubAborter()}))
+	httpapi.NewHandler(newStubAborter(), nil, 0, httpapi.WithLimits(httpapi.Limits{}))
 }
 
 func TestWeb(t *testing.T) {

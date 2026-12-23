@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/matchalatte2609/flakefleet/internal/core"
+	"github.com/matchalatte2609/flakefleet/internal/httpapi"
 )
 
 // scalingRow is what was measured for one suite with one number of workers.
@@ -132,12 +134,19 @@ type fleet struct {
 	// warmUp runs the suite once before the timed run, so that the coordinator
 	// knows how long its tests take.
 	warmUp bool
+	// cache makes every run ask for the result cache.
+	cache bool
+	// anyState accepts tests that did not pass. Without it they are an error,
+	// since reruns would make the time mean something else.
+	anyState bool
 }
 
 // timed is what timeRun saw. The names are in the order of the run's shards.
 type timed struct {
-	took              time.Duration
-	names, warmUpName []string
+	took, warmUpTook   time.Duration
+	names, warmUpNames []string
+	// run is the timed run as it ended.
+	run httpapi.Run
 }
 
 // timeRun starts a coordinator on an empty schema and the workers, times one
@@ -171,46 +180,56 @@ func timeRun(ctx context.Context, cfg fleet) (out timed, err error) {
 		return timed{}, ctx.Err()
 	}
 
-	c := client{base: "http://" + httpAddr, clock: clock, poll: scalingPoll}
+	c := client{base: "http://" + httpAddr, clock: clock, poll: scalingPoll, cache: cfg.cache}
 	if cfg.warmUp {
-		_, names, err := c.timeSuite(ctx, cfg.suite)
+		took, run, err := c.timeSuite(ctx, cfg)
 		if err != nil {
 			return timed{}, fmt.Errorf("warm-up: %w", err)
 		}
-		out.warmUpName = names
+		out.warmUpTook, out.warmUpNames = took, names(run)
 	}
-	out.took, out.names, err = c.timeSuite(ctx, cfg.suite)
+	out.took, out.run, err = c.timeSuite(ctx, cfg)
+	out.names = names(out.run)
 	return out, err
 }
 
+func names(run httpapi.Run) []string {
+	out := make([]string, len(run.Tests))
+	for i, t := range run.Tests {
+		out[i] = t.Name
+	}
+	return out
+}
+
 // timeSuite submits a run and waits for it. It returns how long that took and
-// the names of the tests in the run's order.
-func (c client) timeSuite(ctx context.Context, suite string) (time.Duration, []string, error) {
-	began := c.clock.Now()
-	run, err := c.call(ctx, http.MethodPost, "/api/runs", fmt.Sprintf(`{"suite":%q}`, suite))
+// the run as it ended.
+func (c client) timeSuite(ctx context.Context, cfg fleet) (time.Duration, httpapi.Run, error) {
+	body, err := json.Marshal(httpapi.CreateRunRequest{Suite: cfg.suite, Cache: c.cache})
 	if err != nil {
-		return 0, nil, err
+		return 0, httpapi.Run{}, err
+	}
+	began := c.clock.Now()
+	run, err := c.call(ctx, http.MethodPost, "/api/runs", string(body))
+	if err != nil {
+		return 0, run, err
 	}
 	for !run.Done {
 		select {
 		case <-c.clock.After(c.poll):
 		case <-ctx.Done():
-			return 0, nil, fmt.Errorf("run not finished: %w", ctx.Err())
+			return 0, run, fmt.Errorf("run not finished: %w", ctx.Err())
 		}
 		if run, err = c.call(ctx, http.MethodGet, "/api/runs/"+string(run.ID), ""); err != nil {
-			return 0, nil, err
+			return 0, run, err
 		}
 	}
 	took := c.clock.Now().Sub(began)
-	// A failed test reruns, which would make the time mean something else.
-	names := make([]string, len(run.Tests))
-	for i, t := range run.Tests {
-		if t.State != core.StatePassed {
-			return 0, nil, fmt.Errorf("%s ended %s", t.Name, t.State)
+	for _, t := range run.Tests {
+		if !cfg.anyState && t.State != core.StatePassed {
+			return 0, run, fmt.Errorf("%s ended %s", t.Name, t.State)
 		}
-		names[i] = t.Name
 	}
-	return took, names, nil
+	return took, run, nil
 }
 
 // processes are the coordinator and workers that an experiment started.

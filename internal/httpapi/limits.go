@@ -34,8 +34,9 @@ const (
 // The limits are kept in memory. A run left unfinished by an earlier process is
 // not counted and has no time limit.
 type Limits struct {
-	// Aborter ends a run that reaches the time limit. It is required, and must
-	// work on the same runs as the core.Runs of the handler.
+	// Aborter ends a run that reaches the time limit, and publishes what that
+	// changed, as rpc.Server does: the handler publishes nothing itself. It is
+	// required, and must work on the same runs as the core.Runs of the handler.
 	Aborter core.Aborter
 	// TimeLimit is how long after its creation a run is ended, whether its
 	// tests are running or still waiting. Zero means DefaultTimeLimit.
@@ -50,9 +51,8 @@ type Limits struct {
 
 // WithLimits turns on the limits of the public demo: one unfinished run at a
 // time for each visitor, at most MaxRuns unfinished runs in all, and a time
-// limit on each run. It needs WithEvents, to tell the page about the tests that
-// the time limit ended, and uses the clock of WithClock. NewHandler panics if
-// the Aborter or the events are missing.
+// limit on each run. It uses the clock of WithClock. NewHandler panics if the
+// Aborter is missing.
 //
 // A visitor is the address the request comes from, with an IPv6 address cut to
 // its /64, which one host usually has to itself. No cookie is used, since a
@@ -169,7 +169,7 @@ func (a *api) finished(ctx context.Context, id core.RunID) bool {
 	return !slices.ContainsFunc(tests, func(t core.TestStatus) bool { return !t.State.Final() })
 }
 
-// limitTime aborts the run once expired fires, and publishes what that did.
+// limitTime aborts the run once expired fires.
 func (a *api) limitTime(id core.RunID, expired <-chan time.Time, finished <-chan struct{}) {
 	for {
 		select {
@@ -180,14 +180,7 @@ func (a *api) limitTime(id core.RunID, expired <-chan time.Time, finished <-chan
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), storeTimeout)
-		tests, err := a.limiter.Aborter.Abort(ctx, id)
-		if err == nil {
-			events := make([]core.Event, len(tests))
-			for i, t := range tests {
-				events[i] = core.Event{RunID: id, TestID: t.ID, State: t.State, Worker: t.Worker, At: a.clock.Now()}
-			}
-			a.events.Publish(ctx, events...)
-		}
+		_, err := a.limiter.Aborter.Abort(ctx, id)
 		cancel()
 		if err == nil || errors.Is(err, core.ErrNotFound) {
 			return

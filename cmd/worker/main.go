@@ -3,12 +3,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -58,22 +55,11 @@ func run(ctx context.Context) error {
 		}
 	}()
 
-	if *metrics != "" {
-		listener, err := net.Listen("tcp", *metrics)
-		if err != nil {
-			return err
-		}
-		mux := http.NewServeMux()
-		mux.Handle("GET /metrics", tel.MetricsHandler())
-		server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-		go func() {
-			if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-				slog.Error("metrics server stopped", "error", err)
-			}
-		}()
-		defer func() { _ = server.Close() }()
-		slog.Info("serving metrics", "address", listener.Addr().String())
+	stopMetrics, err := tel.ServeMetrics(*metrics)
+	if err != nil {
+		return err
 	}
+	defer stopMetrics()
 
 	conn, err := grpc.NewClient(*coordinator,
 		grpc.WithTransportCredentials(insecure.NewCredentials()), tel.DialOption())

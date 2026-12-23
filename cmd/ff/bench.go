@@ -91,7 +91,8 @@ const benchUsage = `usage: ff bench <experiment> [-database URL] [-reps n] [-not
   scaling     [-workers list] [-suites list] [-bin dir]
   scheduling  [-workers n] [-parallel list] [-bin dir]
   flake       [-budgets list] [-parallel n] [-timeout duration] [-bin dir]   (no database)
-  crash       [-runs n] [-workers n] [-parallel n] [-kill-min d] [-kill-max d] [-seed n] [-bin dir]`
+  crash       [-runs n] [-workers n] [-parallel n] [-kill-min d] [-kill-max d] [-seed n] [-bin dir]
+  cache       [-suites list] [-workers n] [-parallel n] [-bin dir]`
 
 // experiment runs one experiment, printing as it goes.
 type experiment func(ctx context.Context, database string, reps int, out io.Writer) (report, error)
@@ -200,6 +201,24 @@ func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			}
 			return run, fmt.Sprintf("-runs %d -workers %d -parallel %d -kill-min %s -kill-max %s -seed %d",
 				*runs, *workers, *parallel, *killMin, *killMax, *seed), err
+		}
+	case "cache":
+		suites := flags.String("suites", "mixed,shop,library", "suites to run twice")
+		workers := flags.Int("workers", 4, "number of workers")
+		parallel := flags.Int("parallel", 4, "tests at once per worker")
+		bin := flags.String("bin", "bin", "directory with coordinator, worker and <suite>.test")
+		prepare = func() (experiment, string, error) {
+			var err error
+			if *workers < 1 || *parallel < 1 {
+				err = errors.New("-workers and -parallel must be at least 1")
+			}
+			run := func(ctx context.Context, database string, reps int, out io.Writer) (report, error) {
+				return benchCache(ctx, caching{
+					bin: *bin, database: database, suites: strings.Split(*suites, ","),
+					workers: *workers, parallel: *parallel, reps: reps,
+				}, out)
+			}
+			return run, fmt.Sprintf("-suites %s -workers %d -parallel %d", *suites, *workers, *parallel), err
 		}
 	default:
 		return usage("unknown experiment " + name)

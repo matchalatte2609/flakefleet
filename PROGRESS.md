@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M7.1
+**Next step:** M8
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -60,13 +60,9 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
 - [x] M7-B (`mcp`) `list_failures`, `get_attempt_log` and `flake_history` over the HTTP API
 - [x] M7-C (`httpapi`, `telemetry`, `web`, `deploy`) Docker images, Kubernetes manifests, demo limits (one run
   at a time per visitor, 60-second cap), bounded events, `/metrics` kept private, the built page served
-- [ ] M7.1 Join in `cmd/` (main agent): wire the above, `ff mcp`, `ff run -cache`, the cache experiment, and
+- [x] M7.1 Join in `cmd/` (main agent): wire the above, `ff mcp`, `ff run -cache`, the cache experiment, and
   check the three done-whens
-  To wire (M7.1): `ff mcp -api URL` calls `mcp.Serve`. In `cmd/coordinator`: flags `-web`, `-demo`,
-  `-metrics`, `-trusted-proxy`; `httpapi.NewEvents(0)` in place of `fake.NewEvents`; `httpapi.WithWeb`;
-  with `-demo`, `httpapi.WithLimits`; `tel.Instrument` with `/metrics` on its own address; then add those
-  flags to `deploy/k8s/coordinator.yaml`. `rpc.Server` and `httpapi` both publish an abort's events, and
-  only `rpc` does it in order, so keep one publisher.
+
 ## M8 Public demo and final README
 
 ## Decisions made along the way
@@ -113,3 +109,5 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
   waiting counts. The limits are in memory, so a run left by an earlier coordinator is not capped. Event
   streams and request rate are unbounded. Use a 5 s test timeout in the demo. The image also offers the
   `sleep` and `smoke` suites.
+- M7.1: the cache and the worker-pod test are checked; asking Claude Code about a failed run is left to
+  try by hand (a test asks the same tools over stdio). `kind-test.sh` is not run by CI.

@@ -5,7 +5,8 @@ mid-run, and separates flaky tests from real failures.
 
 **Status:** early development. A coordinator and several workers run a suite end to end, and a
 web page shows it live. A dead worker's tests move to another worker, and tests that both pass
-and fail are reported as flaky. See [Results](#results) for how well that works,
+and fail are reported as flaky. Unchanged tests can be taken from a cache, an LLM agent can ask why
+a run failed, and the whole thing runs on Kubernetes. See [Results](#results) for how well that works,
 [PLAN.md](PLAN.md) for the design and [PROGRESS.md](PROGRESS.md) for where the build is.
 
 ## Results
@@ -22,6 +23,7 @@ comes from a file in [results/](results).
 | Does longest-first scheduling help? | 18% less time than arrival order with 1 test at a time per worker, 40% less with 4 |
 | Are flaky tests caught? | Few, in a single run: 19% with the default 5 reruns. No stable test was called flaky |
 | How fast is claiming work? | p50 1.4, 4.1 and 9.6 ms with 1, 8 and 32 claimers |
+| What does the result cache save? | 99% of the time of an unchanged, all-passing suite; nothing when a test that hangs has to run again |
 
 ### Flaky detection
 
@@ -55,6 +57,21 @@ Medians of 20 runs on 4 workers of 160 waiting tests, mostly short and a few lon
 | 1 | 9.0 s | 7.4 s |
 | 4 | 4.2 s | 2.5 s |
 
+### Result cache
+
+A run and then the same run again, both using the cache, on 4 workers of 4 tests at once; medians
+of 5:
+
+| Suite | Tests | Taken from the cache | First run | Second run |
+| --- | --- | --- | --- | --- |
+| 160 passing tests that wait | 160 | 100% | 4.32 s | 0.04 s |
+| `library` | 40 | 82.5% | 1.62 s | 0.43 s |
+| `shop` | 40 | 80% | 30.3 s | 30.6 s |
+
+Only clean passes are cached, so failing, hanging and flaky tests run again with all their reruns.
+30 s is what one hanging test takes when it is run 6 times with a 5 s limit, which is probably why
+`shop` gains nothing.
+
 ### What these do not show
 
 - The coordinator and the database were never killed, so this says nothing about surviving that.
@@ -66,7 +83,8 @@ Medians of 20 runs on 4 workers of 160 waiting tests, mostly short and a few lon
 - Scheduling was measured on one suite in one arrival order. Longest-first needs durations from
   an earlier run of the same binary.
 - Claim p99 is unsteady: at 32 claimers it ranged from 23 to 73 ms between repetitions.
-- The result cache is not built yet, so it has not been measured.
+- The cache key is the binary's hash, the test name and the declared environment. A test that
+  depends on anything else, or that skips itself, can be taken from the cache when it should run.
 
 ## Try it
 
@@ -89,6 +107,9 @@ bin/ff run shop                                              # terminal 3
 `make build` also builds four more suites of 40 (`library`, `booking`, `courier`, `ledger`);
 give the coordinator one `-suite name=bin/name.test` for each that you want.
 
+Add `-cache` to `ff run` to take earlier clean passes of the same binary instead of running
+them again.
+
 Results are kept in memory. To keep them in PostgreSQL, start the database (see below) and
 set this before starting the coordinator:
 
@@ -98,10 +119,36 @@ export FLAKEFLEET_DATABASE_URL='postgres://flakefleet:flakefleet@127.0.0.1:5433/
 
 ### Metrics and traces
 
-The coordinator serves Prometheus metrics at `/metrics` on the API port, with no
-authentication. A worker serves its own with `-metrics 127.0.0.1:9100`. Give both programs
+Both programs serve Prometheus metrics at `/metrics` on an address of their own, given with
+`-metrics`, such as `127.0.0.1:9090`. There is no authentication, so keep it private. Give both programs
 `-otlp host:port` to send traces to an OTLP gRPC receiver; one trace then follows a run from
 the request that submits it to each recorded result.
+
+### Ask an agent why a run failed
+
+`bin/ff mcp` is an [MCP](https://modelcontextprotocol.io) server over the coordinator's API, with
+the tools `list_failures`, `get_attempt_log` and `flake_history`. With a coordinator running, add
+it to Claude Code from the repository and ask "why did run 1 fail?":
+
+```sh
+claude mcp add flakefleet -- "$PWD/bin/ff" mcp -api http://127.0.0.1:8080
+```
+
+The logs it returns are written by the code under test, so treat them as untrusted input.
+
+### Demo limits and Kubernetes
+
+`-demo` allows each visitor one run at a time and ends a run after 60 s, and `-web web/dist` serves
+the page from the coordinator. A visitor is the address a request comes from; behind a reverse
+proxy, name it with `-trusted-proxy`.
+
+`deploy/` has a Dockerfile and Kubernetes manifests. This builds the image, starts a temporary
+[kind](https://kind.sigs.k8s.io) cluster, kills a worker pod in the middle of a run and checks
+that the run still finishes (needs Docker, kind, kubectl, curl and jq):
+
+```sh
+sh deploy/kind-test.sh
+```
 
 ## Experiments
 
@@ -110,7 +157,8 @@ machine and the number of repetitions. `queue` times claims against PostgreSQL, 
 times a run with 1, 2, 4 and 8 workers (about 12 minutes). `scheduling` compares arrival order
 with longest-first over 20 repetitions (`-reps 20`, about 20 minutes). `flake` scores the
 rerun detector against the sample tests' answer key with 1, 3, 5 and 10 reruns, and needs no
-database. `crash` kills workers at random while they work through 1,000 runs. Run `make build` first, and leave
+database. `crash` kills workers at random while they work through 1,000 runs, and `cache` times a
+run and then the same run again. Run `make build` first, and leave
 the machine idle:
 
 ```sh
@@ -121,6 +169,7 @@ bin/ff bench scaling -note 'say here where the database runs'
 bin/ff bench scheduling -reps 20 -note 'say here where the database runs'
 bin/ff bench flake -reps 100
 bin/ff bench crash -note 'say here where the database runs'
+bin/ff bench cache -note 'say here where the database runs'
 ```
 
 ## Development
