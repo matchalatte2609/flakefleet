@@ -496,7 +496,10 @@ func (x *HeartbeatRequest) GetLease() *Lease {
 type HeartbeatResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// False when the lease is no longer held. The worker must stop the shard.
-	LeaseHeld     bool `protobuf:"varint,1,opt,name=lease_held,json=leaseHeld,proto3" json:"lease_held,omitempty"`
+	LeaseHeld bool `protobuf:"varint,1,opt,name=lease_held,json=leaseHeld,proto3" json:"lease_held,omitempty"`
+	// Die tells the worker to stop at once, as if it had crashed. The public demo
+	// uses it for its kill button.
+	Die           bool `protobuf:"varint,2,opt,name=die,proto3" json:"die,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -534,6 +537,13 @@ func (*HeartbeatResponse) Descriptor() ([]byte, []int) {
 func (x *HeartbeatResponse) GetLeaseHeld() bool {
 	if x != nil {
 		return x.LeaseHeld
+	}
+	return false
+}
+
+func (x *HeartbeatResponse) GetDie() bool {
+	if x != nil {
+		return x.Die
 	}
 	return false
 }
@@ -671,7 +681,10 @@ func (x *Result) GetOutput() []byte {
 type ReportResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// One receipt per result, in request order.
-	Receipts      []Receipt `protobuf:"varint,1,rep,packed,name=receipts,proto3,enum=flakefleet.v1.Receipt" json:"receipts,omitempty"`
+	Receipts []Receipt `protobuf:"varint,1,rep,packed,name=receipts,proto3,enum=flakefleet.v1.Receipt" json:"receipts,omitempty"`
+	// As in HeartbeatResponse. A shard can be done before its first heartbeat, so
+	// the order to die travels on both.
+	Die           bool `protobuf:"varint,2,opt,name=die,proto3" json:"die,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -713,6 +726,13 @@ func (x *ReportResponse) GetReceipts() []Receipt {
 	return nil
 }
 
+func (x *ReportResponse) GetDie() bool {
+	if x != nil {
+		return x.Die
+	}
+	return false
+}
+
 var File_flakefleet_v1_coordinator_proto protoreflect.FileDescriptor
 
 const file_flakefleet_v1_coordinator_proto_rawDesc = "" +
@@ -746,10 +766,11 @@ const file_flakefleet_v1_coordinator_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"[\n" +
 	"\x10HeartbeatRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12*\n" +
-	"\x05lease\x18\x02 \x01(\v2\x14.flakefleet.v1.LeaseR\x05lease\"2\n" +
+	"\x05lease\x18\x02 \x01(\v2\x14.flakefleet.v1.LeaseR\x05lease\"D\n" +
 	"\x11HeartbeatResponse\x12\x1d\n" +
 	"\n" +
-	"lease_held\x18\x01 \x01(\bR\tleaseHeld\"\x89\x01\n" +
+	"lease_held\x18\x01 \x01(\bR\tleaseHeld\x12\x10\n" +
+	"\x03die\x18\x02 \x01(\bR\x03die\"\x89\x01\n" +
 	"\rReportRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12*\n" +
 	"\x05lease\x18\x02 \x01(\v2\x14.flakefleet.v1.LeaseR\x05lease\x12/\n" +
@@ -758,9 +779,10 @@ const file_flakefleet_v1_coordinator_proto_rawDesc = "" +
 	"\atest_id\x18\x01 \x01(\tR\x06testId\x120\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x16.flakefleet.v1.OutcomeR\aoutcome\x125\n" +
 	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bduration\x12\x16\n" +
-	"\x06output\x18\x04 \x01(\fR\x06output\"D\n" +
+	"\x06output\x18\x04 \x01(\fR\x06output\"V\n" +
 	"\x0eReportResponse\x122\n" +
-	"\breceipts\x18\x01 \x03(\x0e2\x16.flakefleet.v1.ReceiptR\breceipts*a\n" +
+	"\breceipts\x18\x01 \x03(\x0e2\x16.flakefleet.v1.ReceiptR\breceipts\x12\x10\n" +
+	"\x03die\x18\x02 \x01(\bR\x03die*a\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eOUTCOME_PASSED\x10\x01\x12\x12\n" +

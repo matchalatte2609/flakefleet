@@ -539,3 +539,50 @@ func TestBenchCache(t *testing.T) {
 		t.Errorf("results file: %v\n%s", err, body)
 	}
 }
+
+// The kill button of the demo: the worker dies, and another finishes its tests.
+func TestKillButton(t *testing.T) {
+	if testing.Short() {
+		t.Skip("waits for a lease to expire")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := build(ctx, t, "./testdata/sleepy", "sleepy.test")
+	t.Setenv("FLAKEFLEET_DATABASE_URL", newSchema(ctx, t))
+	grpcAddr, httpAddr := startCoordinator(ctx, t, dir, "-demo", "-suite", "sleepy="+filepath.Join(dir, "sleepy.test"))
+	api := "http://" + httpAddr
+
+	var run runView
+	call(ctx, t, http.MethodPost, api+"/api/runs", `{"suite":"sleepy"}`, &run)
+	address := api + "/api/runs/" + run.ID
+	w1, logs := launch(ctx, t, dir, "worker", "-coordinator", grpcAddr, "-id", "w1")
+	await(ctx, t, address, &run, func() bool { return run.count("LEASED", "w1") > 0 })
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, address+"/kill", strings.NewReader(`{"worker":"w1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("kill: %s", response.Status)
+	}
+	var printed strings.Builder
+	for logs.Scan() {
+		printed.WriteString(logs.Text() + "\n")
+	}
+	var exit *exec.ExitError
+	if err := w1.Wait(); !errors.As(err, &exit) || !strings.Contains(printed.String(), "killed by the coordinator") {
+		t.Fatalf("w1 ended with %v:\n%s", err, printed.String())
+	}
+
+	start(ctx, t, dir, "worker", "-coordinator", grpcAddr, "-id", "w2")
+	await(ctx, t, address, &run, func() bool { return run.Done })
+	if passed := run.count("PASSED", "w2"); passed == 0 {
+		t.Errorf("w2 finished nothing: %+v", run)
+	}
+}

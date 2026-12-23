@@ -57,7 +57,7 @@ func run(ctx context.Context) error {
 	otlp := flag.String("otlp", "", "OTLP gRPC receiver for traces, as host:port or URL; none by default")
 	order := flag.String("order", "longest", "how a run is scheduled: longest known test first, or arrival order")
 	web := flag.String("web", "", "directory of the built web page to serve, such as web/dist; none by default")
-	demo := flag.Bool("demo", false, "limit each visitor to one run at a time, and each run to 60 s")
+	demo := flag.Bool("demo", false, "limit each visitor to one run at a time and each run to 60 s, and let them kill its workers")
 	metrics := flag.String("metrics", "", "address to serve GET /metrics on, such as 127.0.0.1:9090; none by default")
 	var proxies []netip.Prefix
 	flag.Func("trusted-proxy", "CIDR of the reverse proxy whose X-Forwarded-For names the visitor (repeatable)",
@@ -146,7 +146,8 @@ func run(ctx context.Context) error {
 	options = append(options, httpapi.WithEvents(events), httpapi.WithShutdown(ctx))
 	if *demo {
 		// The rpc server, not the store: it publishes what an abort changes in order.
-		options = append(options, httpapi.WithLimits(httpapi.Limits{Aborter: coordinator, TrustedProxies: proxies}))
+		options = append(options, httpapi.WithLimits(httpapi.Limits{Aborter: coordinator, TrustedProxies: proxies}),
+			httpapi.WithKill(coordinator))
 	}
 	stopMetrics, err := tel.ServeMetrics(*metrics)
 	if err != nil {

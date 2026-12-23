@@ -62,6 +62,8 @@ type Test struct {
 // SuiteList is the answer to GET /api/suites, ordered by name.
 type SuiteList struct {
 	Suites []SuiteInfo `json:"suites"`
+	// Kill is true if POST /api/runs/{id}/kill is there.
+	Kill bool `json:"kill,omitempty"`
 }
 
 // SuiteInfo is one suite that a run can be created from.
@@ -86,6 +88,7 @@ type api struct {
 	// limiter is nil unless the limits of the public demo are on.
 	limiter *limiter
 	web     fs.FS
+	killer  Killer
 }
 
 // Option changes what NewHandler returns.
@@ -125,7 +128,13 @@ func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int, option
 	if a.limiter != nil && a.limiter.Aborter == nil {
 		panic("httpapi: WithLimits needs an Aborter")
 	}
+	if a.killer != nil && a.limiter == nil {
+		panic("httpapi: WithKill needs WithLimits")
+	}
 	mux := http.NewServeMux()
+	if a.killer != nil {
+		mux.HandleFunc("POST /api/runs/{id}/kill", a.kill)
+	}
 	mux.HandleFunc("GET /api/suites", a.listSuites)
 	mux.HandleFunc("POST /api/runs", a.create)
 	mux.HandleFunc("GET /api/runs/{id}", a.get)
@@ -145,7 +154,7 @@ func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int, option
 }
 
 func (a *api) listSuites(w http.ResponseWriter, _ *http.Request) {
-	out := SuiteList{Suites: []SuiteInfo{}}
+	out := SuiteList{Suites: []SuiteInfo{}, Kill: a.killer != nil}
 	for _, name := range slices.Sorted(maps.Keys(a.suites)) {
 		out.Suites = append(out.Suites, SuiteInfo{Name: name, Tests: len(a.suites[name].Tests)})
 	}

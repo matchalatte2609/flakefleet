@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M8
+**Next step:** M8.2
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -64,6 +64,10 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
   check the three done-whens
 
 ## M8 Public demo and final README
+- [x] M8.1 Kill-a-worker button: a visitor can kill a worker that holds a test of their own run
+- [ ] M8.2 Docker Compose setup for one server, with HTTPS in front
+- [ ] M8.3 Put it on an AWS EC2 server (the user creates the account and server)
+- [ ] M8.4 Demo GIF and final README
 
 ## Decisions made along the way
 - M0.1: module path is `github.com/matchalatte2609/flakefleet`, assumed from the git user name.
@@ -111,3 +115,6 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
   `sleep` and `smoke` suites.
 - M7.1: the cache and the worker-pod test are checked; asking Claude Code about a failed run is left to
   try by hand (a test asks the same tools over stdio). `kind-test.sh` is not run by CI.
+- M8: the user chose AWS EC2, and that visitors can only kill workers during their own run (one kill
+  per 10 s). The order travels on heartbeat and report answers; the worker exits without reporting, and
+  its supervisor must restart it (`restart: always` in Compose).

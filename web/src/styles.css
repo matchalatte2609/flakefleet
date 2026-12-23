@@ -182,6 +182,13 @@ ul {
   left: 0;
 }
 
+.lane-name button {
+  position: sticky;
+  left: 100%;
+  margin-left: 0.75rem;
+  font-size: 0.75rem;
+}
+
 .track {
   position: relative;
   height: 1.1rem;

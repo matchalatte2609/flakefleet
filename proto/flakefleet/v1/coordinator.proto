@@ -64,6 +64,9 @@ message HeartbeatRequest {
 message HeartbeatResponse {
   // False when the lease is no longer held. The worker must stop the shard.
   bool lease_held = 1;
+  // Die tells the worker to stop at once, as if it had crashed. The public demo
+  // uses it for its kill button.
+  bool die = 2;
 }
 
 message ReportRequest {
@@ -101,4 +104,7 @@ enum Receipt {
 message ReportResponse {
   // One receipt per result, in request order.
   repeated Receipt receipts = 1;
+  // As in HeartbeatResponse. A shard can be done before its first heartbeat, so
+  // the order to die travels on both.
+  bool die = 2;
 }

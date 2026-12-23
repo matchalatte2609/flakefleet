@@ -89,6 +89,8 @@ type activeRun struct {
 	id core.RunID
 	// finished stops the run's timer.
 	finished chan struct{}
+	// nextKill is the earliest time the visitor may kill a worker again.
+	nextKill time.Time
 }
 
 // refusal is why the limits did not let a run be created.

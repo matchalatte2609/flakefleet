@@ -138,7 +138,8 @@ The logs it returns are written by the code under test, so treat them as untrust
 
 ### Demo limits and Kubernetes
 
-`-demo` allows each visitor one run at a time and ends a run after 60 s, and `-web web/dist` serves
+`-demo` allows each visitor one run at a time, ends a run after 60 s and adds a button that kills a
+worker holding their tests (something must restart it), and `-web web/dist` serves
 the page from the coordinator. A visitor is the address a request comes from; behind a reverse
 proxy, name it with `-trusted-proxy`.
 

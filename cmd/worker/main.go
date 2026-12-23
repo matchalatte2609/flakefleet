@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -78,5 +79,9 @@ func run(ctx context.Context) error {
 		Parallel:   *parallel,
 	}
 	w.Run(ctx)
+	if w.Killed() {
+		// An error, so that whatever supervises the worker starts another.
+		return errors.New("killed by the coordinator")
+	}
 	return nil
 }

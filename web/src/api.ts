@@ -77,7 +77,25 @@ export const getRun = (id: string) => request<Run>(runPath(id), { cache: "no-sto
 export const getTimeline = async (id: string) =>
   (await request<{ executions: Execution[] }>(`${runPath(id)}/timeline`, { cache: "no-store" })).executions;
 
-export const getSuites = async () => (await request<{ suites: Suite[] }>("/api/suites")).suites;
+const getSuiteList = () => request<{ suites: Suite[]; kill?: boolean }>("/api/suites");
+
+export const getSuites = async () => (await getSuiteList()).suites;
+
+// Whether this coordinator offers the kill button.
+export const getCanKill = async () => (await getSuiteList()).kill === true;
+
+export async function killWorker(run: string, worker: string): Promise<void> {
+  const response = await fetch(`${runPath(run)}/kill`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ worker }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(response.status, body.error ?? `${response.status} ${response.statusText}`);
+  }
+}
 
 export const createRun = (suite: string, cache: boolean) =>
   request<Run>("/api/runs", {

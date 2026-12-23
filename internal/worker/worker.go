@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/propagation"
@@ -30,10 +31,26 @@ type Worker struct {
 	// concurrent use if it is above 1. Zero or less means 1, which runs the
 	// tests in the order the shard gives them.
 	Parallel int
+
+	killed atomic.Bool
+	stop   context.CancelFunc
 }
 
-// Run works until ctx ends.
+// Killed reports whether the coordinator told the worker to die, which ends Run.
+// The caller should exit as after a crash, so that it is started again.
+func (w *Worker) Killed() bool { return w.killed.Load() }
+
+// die stops the worker where it is: running tests are killed and nothing more is
+// reported, so the lease runs out as it would after a crash.
+func (w *Worker) die() {
+	w.killed.Store(true)
+	w.stop()
+}
+
+// Run works until ctx ends or the coordinator tells the worker to die.
 func (w *Worker) Run(ctx context.Context) {
+	ctx, w.stop = context.WithCancel(ctx)
+	defer w.stop()
 	for ctx.Err() == nil {
 		resp, err := w.Client.Claim(ctx, &pb.ClaimRequest{WorkerId: string(w.ID)})
 		switch {
@@ -100,6 +117,9 @@ func (w *Worker) heartbeat(ctx context.Context, lease *pb.Lease, every time.Dura
 			if ctx.Err() == nil {
 				slog.Warn("heartbeat failed", "shard_id", lease.GetShardId(), "error", err)
 			}
+		case resp.GetDie():
+			w.die()
+			return
 		case !resp.GetLeaseHeld():
 			drop()
 			return
@@ -142,6 +162,10 @@ func (w *Worker) report(ctx context.Context, lease *pb.Lease, result core.Result
 	for ctx.Err() == nil {
 		resp, err := w.Client.Report(ctx, req)
 		if err == nil {
+			if resp.GetDie() {
+				w.die()
+				return false
+			}
 			return len(resp.GetReceipts()) == 1 && resp.GetReceipts()[0] != pb.Receipt_RECEIPT_STALE
 		}
 		slog.Warn("report failed", "test_id", result.TestID, "error", err)

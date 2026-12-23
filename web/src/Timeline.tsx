@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { getTimeline, type Execution, type Outcome, type Test } from "./api";
+import { getCanKill, getTimeline, killWorker, type Execution, type Outcome, type Test } from "./api";
 
 const refreshEvery = 2_000;
 
@@ -104,6 +104,29 @@ export function Timeline({ id, finished, tests }: { id: string; finished: boolea
   const [zoom, setZoom] = useState(1);
   const [picked, setPicked] = useState<Execution | null>(null);
   const [table, setTable] = useState(false);
+  const [canKill, setCanKill] = useState(false);
+  const [killNote, setKillNote] = useState("");
+  useEffect(() => {
+    let current = true;
+    getCanKill().then(
+      (can) => current && setCanKill(can),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  async function kill(worker: string) {
+    try {
+      await killWorker(id, worker);
+      setKillNote(
+        `Told ${worker} to die. Its tests move to another worker when its lease runs out, in up to 15 s.`,
+      );
+    } catch (failure) {
+      setKillNote(`Could not kill ${worker}: ${failure instanceof Error ? failure.message : String(failure)}`);
+    }
+  }
   const lanes = useMemo(() => toLanes(executions, tests), [executions, tests]);
 
   const total = Math.max(1, ...executions.map((e) => e.start_ms + e.duration_ms));
@@ -142,6 +165,7 @@ export function Timeline({ id, finished, tests }: { id: string; finished: boolea
         {failed && <span role="alert">The timeline could not be loaded, trying again.</span>}
       </div>
 
+      {killNote && <p role="status">{killNote}</p>}
       {lanes.length === 0 ? (
         <p>
           {tests.length > 0 && tests.every((test) => test.cached)
@@ -158,6 +182,11 @@ export function Timeline({ id, finished, tests }: { id: string; finished: boolea
                     <span>
                       <strong>{lane.worker}</strong> {lane.ran} run{lane.running > 0 && `, ${lane.running} leased`}
                     </span>
+                    {canKill && lane.running > 0 && (
+                      <button type="button" className="kill" onClick={() => void kill(lane.worker)}>
+                        Kill {lane.worker}
+                      </button>
+                    )}
                   </div>
                   {lane.rows.map((row, i) => (
                     <div className="track" key={i}>

@@ -42,6 +42,10 @@ type Server struct {
 	// its events, which would leave a view showing an aborted test as LEASED. A
 	// claim holds the read side for both, and Abort the write side.
 	claims sync.RWMutex
+
+	mu sync.Mutex
+	// doomed holds, for each worker that is to die, until when the order stands.
+	doomed map[core.WorkerID]time.Time
 }
 
 var _ core.Aborter = (*Server)(nil)
@@ -51,12 +55,36 @@ func NewServer(queue core.Queue, events core.Events, clock core.Clock, config Co
 	return &Server{queue: queue, events: events, clock: clock, config: config}
 }
 
+// Kill tells a worker to die, in the answer to its next heartbeat or report. It
+// is for a worker that holds a shard. The order lapses if the worker claims
+// another shard first, or says nothing for a whole lease, so that it cannot hit
+// later work.
+func (s *Server) Kill(worker core.WorkerID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.doomed == nil {
+		s.doomed = map[core.WorkerID]time.Time{}
+	}
+	s.doomed[worker] = s.clock.Now().Add(s.config.LeaseTTL)
+}
+
+// takeOrder reports whether the worker is to die, and forgets the order.
+func (s *Server) takeOrder(worker core.WorkerID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	until, ok := s.doomed[worker]
+	delete(s.doomed, worker)
+	return ok && s.clock.Now().Before(until)
+}
+
 // Claim implements the Claim call.
 func (s *Server) Claim(ctx context.Context, req *pb.ClaimRequest) (*pb.ClaimResponse, error) {
 	worker := core.WorkerID(req.GetWorkerId())
 	if worker == "" {
 		return nil, status.Error(codes.InvalidArgument, "worker_id is required")
 	}
+	// Whatever it was to be killed in the middle of is over.
+	s.takeOrder(worker)
 	s.claims.RLock()
 	defer s.claims.RUnlock()
 	shard, lease, err := s.queue.Claim(ctx, worker, s.config.LeaseTTL)
@@ -104,7 +132,7 @@ func (s *Server) Heartbeat(ctx context.Context, req *pb.HeartbeatRequest) (*pb.H
 	if err != nil {
 		return nil, toStatus(err)
 	}
-	return &pb.HeartbeatResponse{LeaseHeld: true}, nil
+	return &pb.HeartbeatResponse{LeaseHeld: true, Die: s.takeOrder(lease.Worker)}, nil
 }
 
 // Report implements the Report call.
@@ -144,6 +172,7 @@ func (s *Server) Report(ctx context.Context, req *pb.ReportRequest) (*pb.ReportR
 		}
 	}
 	s.events.Publish(ctx, events...)
+	resp.Die = s.takeOrder(lease.Worker)
 	return resp, nil
 }
 
