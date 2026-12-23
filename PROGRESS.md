@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** list the M7 steps, then do the first (M6 is done once CI passes)
+**Next step:** M7-A, M7-B and M7-C, built by three helpers at once
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -54,6 +54,14 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
   recovery time p50 and p99
 - [x] M6.6 README table of the measured numbers, weak results included
 ## M7 Wave 3: A cache, B MCP tools, C Kubernetes and demo limits (helpers)
+- [x] M7.0 Shared groundwork (main agent): `RunSpec.UseCache`, `TestStatus.Cached`, `core.Aborter`, and API
+  endpoints for a run's failures, a test's attempts and its history
+- [ ] M7-A (`store`, `sched`, `rpc`) Result cache; `Abort`
+- [ ] M7-B (`mcp`) `list_failures`, `get_attempt_log` and `flake_history` over the HTTP API
+- [ ] M7-C (`httpapi`, `telemetry`, `web`, `deploy`) Docker images, Kubernetes manifests, demo limits (one run
+  at a time per visitor, 60-second cap), bounded events, `/metrics` kept private, the built page served
+- [ ] M7.1 Join in `cmd/` (main agent): wire the above, `ff mcp`, `ff run -cache`, the cache experiment, and
+  check the three done-whens
 ## M8 Public demo and final README
 
 ## Decisions made along the way
@@ -93,3 +101,5 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
 - M6.4: the default rerun budget stays 5. In one run, recall cannot exceed a test's failure rate, and more
   reruns hardly raise it past 3; what they buy is fewer flaky tests taken for real failures (of 900 trials
   of the 50% tests: 240, 44, 7 and 0 at budgets 1, 3, 5 and 10). `History` across runs was not measured.
+- M7.0: the cache is off unless a run asks for it, so a test is never skipped without someone choosing that.
+  A run stopped at its time limit will show its unfinished tests as `TIMED_OUT`; the states are unchanged.

@@ -34,6 +34,9 @@ type Suite struct {
 // CreateRunRequest is the body of POST /api/runs.
 type CreateRunRequest struct {
 	Suite string `json:"suite"`
+	// Cache takes earlier clean passes of the same binary as the result, instead
+	// of running those tests again.
+	Cache bool `json:"cache,omitempty"`
 }
 
 // Run is the answer to POST /api/runs and GET /api/runs/{id}.
@@ -51,6 +54,8 @@ type Test struct {
 	Name   string         `json:"name"`
 	State  core.TestState `json:"state"`
 	Worker core.WorkerID  `json:"worker,omitempty"`
+	// Cached is true for a pass taken from the cache.
+	Cached bool `json:"cached,omitempty"`
 }
 
 // SuiteList is the answer to GET /api/suites, ordered by name.
@@ -116,6 +121,9 @@ func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int, option
 	mux.HandleFunc("GET /api/suites", a.listSuites)
 	mux.HandleFunc("POST /api/runs", a.create)
 	mux.HandleFunc("GET /api/runs/{id}", a.get)
+	mux.HandleFunc("GET /api/runs/{id}/failures", a.failures)
+	mux.HandleFunc("GET /api/runs/{id}/tests/{test}/attempts", a.attempts)
+	mux.HandleFunc("GET /api/runs/{id}/tests/{test}/history", a.history)
 	mux.HandleFunc("GET /api/runs/{id}/timeline", a.timeline)
 	if a.events != nil {
 		mux.HandleFunc("GET /api/runs/{id}/events", a.stream)
@@ -155,6 +163,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		// A sharder may reorder what it is given, and the suite is shared.
 		Shards:      a.sharder(slices.Clone(suite.Tests), durations),
 		RerunBudget: a.rerunBudget,
+		UseCache:    req.Cache,
 		TraceParent: trace.Get("traceparent"),
 	})
 	if err != nil {
@@ -182,7 +191,7 @@ func (a *api) writeRun(w http.ResponseWriter, r *http.Request, code int, run cor
 	out := Run{ID: run.ID, BinaryHash: run.BinaryHash, Done: true, Tests: []Test{}}
 	for _, t := range tests {
 		out.Done = out.Done && t.State.Final()
-		out.Tests = append(out.Tests, Test{ID: t.ID, Name: t.Name, State: t.State, Worker: t.Worker})
+		out.Tests = append(out.Tests, toTest(t))
 	}
 	writeJSON(w, code, out)
 }

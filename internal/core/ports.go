@@ -29,6 +29,11 @@ type RunSpec struct {
 	// TraceParent is the W3C traceparent of the request that created the run,
 	// so that a trace can follow it to the workers. Empty means no trace.
 	TraceParent string
+	// UseCache creates a test whose CacheKey already has a clean pass as
+	// PASSED and Cached, so that no worker runs it. A clean pass is a test that
+	// ended PASSED without failing once in its run. They are remembered whether
+	// or not the run that made them used the cache.
+	UseCache bool
 }
 
 // Sharder splits the tests of a suite into the batches of a run, in the order
@@ -51,6 +56,9 @@ type TestStatus struct {
 	State TestState
 	// Worker holds or last held the test. It is empty before the first claim.
 	Worker WorkerID
+	// Cached means the pass was taken from the cache, so the test has no worker
+	// and no executions in this run.
+	Cached bool
 }
 
 // Execution is one recorded execution of a test.
@@ -140,6 +148,14 @@ type Runs interface {
 	// Durations gives, for each test name with a recorded execution at a binary
 	// hash, how long the latest one took.
 	Durations(ctx context.Context, binaryHash string) (map[string]time.Duration, error)
+}
+
+// Aborter ends a run early, for the time limit of the public demo.
+type Aborter interface {
+	// Abort makes every test of the run without a final state TIMED_OUT, ends
+	// its leases, so that later results are STALE, and returns those tests. It
+	// returns ErrNotFound for an unknown run.
+	Abort(ctx context.Context, id RunID) ([]TestStatus, error)
 }
 
 // Store is all the durable state.
