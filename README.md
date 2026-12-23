@@ -16,6 +16,15 @@ bin/worker                                    # terminal 2
 bin/ff run smoke                              # terminal 3
 ```
 
+The `shop` suite holds 40 sample tests, some of which fail, hang or are flaky on purpose.
+To run it with more than one test at a time:
+
+```sh
+bin/coordinator -test-timeout 5s -suite shop=bin/shop.test   # terminal 1
+bin/worker -parallel 4                                       # terminal 2
+bin/ff run shop                                              # terminal 3
+```
+
 Results are kept in memory. To keep them in PostgreSQL, start the database (see below) and
 set this before starting the coordinator:
 

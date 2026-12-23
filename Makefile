@@ -15,10 +15,11 @@ check-db:
 	docker compose up -d --wait
 	FLAKEFLEET_TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race -count=1 ./internal/store/... ./cmd/ff
 
-# Builds the three programs and the one-test sample suite into bin/.
+# Builds the three programs and the sample suites into bin/.
 build:
 	go build -o bin/ ./cmd/...
 	go test -c -o bin/smoke.test ./cmd/ff/testdata/smoke
+	go test -c -o bin/shop.test ./corpus/testdata/shop
 
 # Regenerates the Go code from proto/. The generated files are committed.
 proto:

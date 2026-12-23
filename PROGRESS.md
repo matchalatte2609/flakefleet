@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M4.4
+**Next step:** M4.5
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -29,8 +29,7 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 - [x] M4.1 Coordinator keeps runs in PostgreSQL (`-database` or `FLAKEFLEET_DATABASE_URL`, memory without one)
 - [x] M4.2 Worker refuses a test binary whose hash differs from the run's
 - [x] M4.3 Live events from the coordinator's own runs, published in order
-- [ ] M4.4 `-parallel` flag for `cmd/worker`; build the 40 samples in `corpus/testdata/shop`, with a short
-  `-test-timeout` for the hanging ones
+- [x] M4.4 `-parallel` flag for `cmd/worker`; `make build` also builds the 40 samples as `bin/shop.test`
 - [ ] M4.5 All 40 samples run across 4 workers and appear live on the page, with an end-to-end test
 
 Nothing serves `web/dist` yet; that is left to M7-C or M8.
