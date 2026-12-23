@@ -2,11 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -22,14 +18,9 @@ func loadSuite(ctx context.Context, path string, timeout time.Duration) (httpapi
 	if err != nil {
 		return httpapi.Suite{}, err
 	}
-	file, err := os.Open(path)
+	hash, err := core.HashFile(path)
 	if err != nil {
 		return httpapi.Suite{}, err
-	}
-	defer func() { _ = file.Close() }()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return httpapi.Suite{}, fmt.Errorf("hash %s: %w", path, err)
 	}
 
 	listCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -38,7 +29,7 @@ func loadSuite(ctx context.Context, path string, timeout time.Duration) (httpapi
 	if err != nil {
 		return httpapi.Suite{}, fmt.Errorf("list tests of %s: %w", path, err)
 	}
-	suite := httpapi.Suite{Binary: core.Binary{Path: path, Hash: hex.EncodeToString(hash.Sum(nil))}}
+	suite := httpapi.Suite{Binary: core.Binary{Path: path, Hash: hash}}
 	for line := range strings.Lines(string(out)) {
 		// Skip anything that TestMain printed.
 		name := strings.TrimSpace(line)

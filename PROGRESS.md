@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M4.2
+**Next step:** M4.3
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -27,8 +27,7 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 - [x] M3-C JSON API, event stream with resume, web run page on fake data
 ## M4 Integrate
 - [x] M4.1 Coordinator keeps runs in PostgreSQL (`-database` or `FLAKEFLEET_DATABASE_URL`, memory without one)
-- [ ] M4.2 Worker refuses a test binary whose hash differs from the run's. It does not check today, and
-  runs now outlive a rebuild, so a result could be recorded under the wrong hash.
+- [x] M4.2 Worker refuses a test binary whose hash differs from the run's
 - [ ] M4.3 Live events: share one `core.Events` between `rpc` and `httpapi.NewHandler` (`WithEvents`,
   `WithShutdown`). `rpc` publishes with no ordering between calls, so a late `QUEUED` could follow a newer
   `LEASED`. `core.Events` should say what `Subscribe` does about discarded events (`fake.Events` keeps all).
@@ -61,3 +60,5 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
   test currently counts as passed.
 - M2.3: the API runs only suites named at coordinator start (`-suite name=path`), never a path from a
   request. Both ports listen on 127.0.0.1 and have no authentication. Shards hold 10 tests.
+- M4.2: a test whose binary has changed gets no result and stays `LEASED`. Once M5-A expires leases, such a
+  shard would requeue forever unless M5-A limits it.

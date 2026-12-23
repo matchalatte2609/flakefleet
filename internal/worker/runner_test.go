@@ -5,6 +5,7 @@ import (
 	"context"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +21,11 @@ func buildSample(t *testing.T) core.Binary {
 	if err != nil {
 		t.Fatalf("build sample: %v\n%s", err, out)
 	}
-	return core.Binary{Path: path, Hash: "sample"}
+	hash, err := core.HashFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return core.Binary{Path: path, Hash: hash}
 }
 
 func TestProcessRunner(t *testing.T) {
@@ -54,4 +59,14 @@ func TestProcessRunner(t *testing.T) {
 			t.Errorf("Run = %s, want an error", got.Outcome)
 		}
 	})
+}
+
+func TestProcessRunnerRefusesChangedBinary(t *testing.T) {
+	binary := buildSample(t)
+	// As if the file had been rebuilt after the run was created.
+	binary.Hash = "another-hash"
+	result, err := worker.ProcessRunner{}.Run(context.Background(), binary, core.Test{Name: "TestPass"})
+	if err == nil || !strings.Contains(err.Error(), "has changed") {
+		t.Errorf("got result %+v and error %v", result, err)
+	}
 }

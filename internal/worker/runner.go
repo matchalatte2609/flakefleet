@@ -39,6 +39,16 @@ func (ProcessRunner) Run(ctx context.Context, binary core.Binary, test core.Test
 	if err != nil {
 		return core.Result{}, fmt.Errorf("binary %q: %w", binary.Path, err)
 	}
+	// A rebuilt binary holds other code, so its result must not be recorded
+	// under the run's hash. It is checked for every test, since the file can be
+	// replaced while a shard runs.
+	hash, err := core.HashFile(path)
+	if err != nil {
+		return core.Result{}, fmt.Errorf("binary %q: %w", path, err)
+	}
+	if hash != binary.Hash {
+		return core.Result{}, fmt.Errorf("binary %q has changed since the run was created", path)
+	}
 	runCtx := ctx
 	if test.Timeout > 0 {
 		var cancel context.CancelFunc
