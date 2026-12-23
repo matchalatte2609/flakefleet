@@ -3,11 +3,33 @@
 A Go service that splits a test suite across a fleet of workers, survives workers dying
 mid-run, and separates flaky tests from real failures.
 
-**Status:** early development. A coordinator and several workers run a suite end to end, and a
-web page shows it live. A dead worker's tests move to another worker, and tests that both pass
-and fail are reported as flaky. Unchanged tests can be taken from a cache, an LLM agent can ask why
-a run failed, and the whole thing runs on Kubernetes. See [Results](#results) for how well that works,
-[PLAN.md](PLAN.md) for the design and [PROGRESS.md](PROGRESS.md) for where the build is.
+**[Try the live demo](https://34.198.42.164)**: start a run, then kill a worker.
+
+![A run of the shop suite: a worker is killed, its tests go back in the queue, and the run finishes](docs/demo.gif)
+
+*Recorded at twice real speed from a copy of the demo on a laptop.*
+
+The demo runs only built-in sample suites, some of whose tests fail, hang or are flaky on purpose.
+You get one run at a time, it is ended after 60 s, and you can only kill workers of your own run.
+
+## How it works
+
+```
+ browser, ff, LLM agent ──HTTP──▶ coordinator ──▶ PostgreSQL
+                                      ▲
+                                      │ gRPC: claim, heartbeat, report
+                          worker   worker   worker   worker
+```
+
+- Workers ask for work: a shard of tests, leased to them for 15 s and renewed by heartbeats.
+- A worker that dies stops renewing. Its tests go back in the queue for whichever worker claims
+  them next. A late result under the old lease is rejected.
+- A test may run more than once, but its result is recorded once.
+- A failed test is rerun. One that has both passed and failed with the same test binary is flaky.
+- Unchanged tests that passed cleanly can be taken from a cache, an LLM agent can ask why a run
+  failed, and the whole thing runs on Docker Compose or Kubernetes.
+
+[PLAN.md](PLAN.md) has the design and [PROGRESS.md](PROGRESS.md) the decisions made along the way.
 
 ## Results
 

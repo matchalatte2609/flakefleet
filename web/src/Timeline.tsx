@@ -121,7 +121,7 @@ export function Timeline({ id, finished, tests }: { id: string; finished: boolea
     try {
       await killWorker(id, worker);
       setKillNote(
-        `Told ${worker} to die. Its tests move to another worker when its lease runs out, in up to 15 s.`,
+        `Told ${worker} to die. Its tests go back in the queue when its lease runs out, in up to 15 s.`,
       );
     } catch (failure) {
       setKillNote(`Could not kill ${worker}: ${failure instanceof Error ? failure.message : String(failure)}`);
