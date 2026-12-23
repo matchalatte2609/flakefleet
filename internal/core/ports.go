@@ -151,12 +151,13 @@ type Event struct {
 	At     time.Time
 }
 
-// Events carries state changes to live views. Events are not durable: after a
-// coordinator restart, a view reloads the tests from Runs.
+// Events carries state changes to live views. Events are not durable: an
+// implementation may discard old ones, and a restart loses them all, so a view
+// loads the tests from Runs each time it subscribes.
 type Events interface {
 	Publish(ctx context.Context, events ...Event)
-	// Subscribe delivers the events of a run with Seq greater than after, then
-	// new ones as they happen. The channel closes when ctx ends, or when the
+	// Subscribe delivers the events of a run with Seq greater than after that are
+	// still held, then new ones as they happen. The channel closes when ctx ends, or when the
 	// subscriber falls too far behind and must subscribe again.
 	Subscribe(ctx context.Context, id RunID, after int64) (<-chan Event, error)
 }

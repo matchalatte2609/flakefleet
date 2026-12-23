@@ -133,3 +133,90 @@ func TestBadRequests(t *testing.T) {
 		}
 	}
 }
+
+// slowRecord holds Record back after it has stored the results, as a report that
+// is slow to publish would, and says when a claim has found a shard.
+type slowRecord struct {
+	core.Store
+	recorded, claimed, release chan struct{}
+}
+
+func (s slowRecord) Claim(ctx context.Context, worker core.WorkerID, ttl time.Duration) (core.Shard, core.Lease, error) {
+	shard, lease, err := s.Store.Claim(ctx, worker, ttl)
+	if err == nil {
+		s.claimed <- struct{}{}
+	}
+	return shard, lease, err
+}
+
+func (s slowRecord) Record(ctx context.Context, lease core.Lease, results []core.Result) ([]core.Recorded, error) {
+	recorded, err := s.Store.Record(ctx, lease, results)
+	s.recorded <- struct{}{}
+	<-s.release
+	return recorded, err
+}
+
+// A requeued test that is claimed at once must not show QUEUED after LEASED.
+func TestRequeueIsPublishedBeforeTheNextClaim(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	store := slowRecord{
+		Store: fake.NewStore(core.SystemClock{}, core.DetectorFunc(
+			func(current, _ []core.Outcome, budget int) core.TestState { return core.Decide(current, budget) })),
+		recorded: make(chan struct{}, 1), claimed: make(chan struct{}, 2), release: make(chan struct{}),
+	}
+	events := fake.NewEvents()
+	client := start(t, store, events)
+
+	run, err := store.CreateRun(ctx, core.RunSpec{
+		Binary:      core.Binary{Path: "sample.test", Hash: "hash-1"},
+		Shards:      [][]core.Test{{{Name: "TestA"}}},
+		RerunBudget: 1,
+	})
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	first, err := client.Claim(ctx, &pb.ClaimRequest{WorkerId: "w1"})
+	if err != nil {
+		t.Fatalf("Claim: %v", err)
+	}
+	<-store.claimed
+
+	reported := make(chan error, 1)
+	go func() {
+		_, err := client.Report(ctx, &pb.ReportRequest{WorkerId: "w1", Lease: first.GetShard().GetLease(),
+			Results: []*pb.Result{{TestId: first.GetShard().GetTests()[0].GetTestId(), Outcome: pb.Outcome_OUTCOME_FAILED}}})
+		reported <- err
+	}()
+	<-store.recorded
+
+	claimed := make(chan error, 1)
+	go func() {
+		_, err := client.Claim(ctx, &pb.ClaimRequest{WorkerId: "w2"})
+		claimed <- err
+	}()
+	<-store.claimed
+	// Gives a claim that does not wait the time to publish too early.
+	select {
+	case err := <-claimed:
+		t.Errorf("the claim finished before the report had published: %v", err)
+		claimed <- err
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(store.release)
+	for _, done := range []chan error{reported, claimed} {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ch, err := events.Subscribe(ctx, run.ID, 0)
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	for _, want := range []core.TestState{core.StateLeased, core.StateQueued, core.StateLeased} {
+		if got := <-ch; got.State != want {
+			t.Errorf("event = %+v, want %s", got, want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -30,6 +31,12 @@ type Server struct {
 	events core.Events
 	clock  core.Clock
 	config Config
+
+	// order keeps the events of a test in the order its changes happened. A
+	// report can requeue a test that another worker claims at once, so a report
+	// holds the read side from before it records until it has published, and a
+	// claim takes the write side to publish.
+	order sync.RWMutex
 }
 
 // NewServer returns a Server.
@@ -67,7 +74,10 @@ func (s *Server) Claim(ctx context.Context, req *pb.ClaimRequest) (*pb.ClaimResp
 		})
 		events[i] = core.Event{RunID: shard.RunID, TestID: t.ID, State: core.StateLeased, Worker: worker, At: s.clock.Now()}
 	}
+	// Waits for the reports that may have requeued these tests to publish.
+	s.order.Lock()
 	s.events.Publish(ctx, events...)
+	s.order.Unlock()
 	return &pb.ClaimResponse{Shard: out}, nil
 }
 
@@ -107,6 +117,8 @@ func (s *Server) Report(ctx context.Context, req *pb.ReportRequest) (*pb.ReportR
 		}
 	}
 
+	s.order.RLock()
+	defer s.order.RUnlock()
 	recorded, err := s.queue.Record(ctx, lease, results)
 	if err != nil {
 		return nil, toStatus(err)

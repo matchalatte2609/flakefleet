@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** M4.3
+**Next step:** M4.4
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -28,9 +28,7 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 ## M4 Integrate
 - [x] M4.1 Coordinator keeps runs in PostgreSQL (`-database` or `FLAKEFLEET_DATABASE_URL`, memory without one)
 - [x] M4.2 Worker refuses a test binary whose hash differs from the run's
-- [ ] M4.3 Live events: share one `core.Events` between `rpc` and `httpapi.NewHandler` (`WithEvents`,
-  `WithShutdown`). `rpc` publishes with no ordering between calls, so a late `QUEUED` could follow a newer
-  `LEASED`. `core.Events` should say what `Subscribe` does about discarded events (`fake.Events` keeps all).
+- [x] M4.3 Live events from the coordinator's own runs, published in order
 - [ ] M4.4 `-parallel` flag for `cmd/worker`; build the 40 samples in `corpus/testdata/shop`, with a short
   `-test-timeout` for the hanging ones
 - [ ] M4.5 All 40 samples run across 4 workers and appear live on the page, with an end-to-end test
@@ -62,3 +60,6 @@ Nothing serves `web/dist` yet; that is left to M7-C or M8.
   request. Both ports listen on 127.0.0.1 and have no authentication. Shards hold 10 tests.
 - M4.2: a test whose binary has changed gets no result and stays `LEASED`. Once M5-A expires leases, such a
   shard would requeue forever unless M5-A limits it.
+- M4.3: `rpc` keeps each test's events in order with a lock. M5-A must publish the events of
+  `ExpireLeases` under its read side. The coordinator keeps every event in memory until it stops, so the
+  public demo (M7-C or M8) needs a bound.

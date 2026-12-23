@@ -89,11 +89,13 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	events := fake.NewEvents()
 	grpcServer := grpc.NewServer()
-	pb.RegisterCoordinatorServiceServer(grpcServer, rpc.NewServer(runs, fake.NewEvents(), clock,
+	pb.RegisterCoordinatorServiceServer(grpcServer, rpc.NewServer(runs, events, clock,
 		rpc.Config{LeaseTTL: 15 * time.Second, RetryAfter: 500 * time.Millisecond}))
 	httpServer := &http.Server{
-		Handler:           httpapi.NewHandler(runs, suites, core.DefaultRerunBudget),
+		Handler: httpapi.NewHandler(runs, suites, core.DefaultRerunBudget,
+			httpapi.WithEvents(events), httpapi.WithShutdown(ctx)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

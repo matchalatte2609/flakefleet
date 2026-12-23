@@ -95,6 +95,7 @@ func TestEndToEnd(t *testing.T) {
 	if out, code := ff("run", "-api", "http://"+httpAddr, "nope"); code != 2 || !strings.Contains(out, "no such suite") {
 		t.Errorf("unknown suite exited %d:\n%s", code, out)
 	}
+	checkStream(ctx, t, "http://"+httpAddr+"/api/runs/1/events")
 
 	if database == "" {
 		return
@@ -119,6 +120,35 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if !run.Done || len(run.Tests) != 1 || run.Tests[0].State != "PASSED" || run.Tests[0].Worker != "w1" {
 		t.Errorf("after a restart, run 1 is %+v (status %d)", run, resp.StatusCode)
+	}
+}
+
+// checkStream reads the live stream of the finished run, which holds the changes
+// that the worker's calls caused.
+func checkStream(ctx context.Context, t *testing.T, address string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var states []string
+	lines := bufio.NewScanner(resp.Body)
+	for len(states) < 2 && lines.Scan() {
+		data, ok := strings.CutPrefix(lines.Text(), "data: ")
+		var event struct{ State string }
+		if ok && json.Unmarshal([]byte(data), &event) == nil && event.State != "" {
+			states = append(states, event.State)
+		}
+	}
+	if strings.Join(states, " ") != "LEASED PASSED" {
+		t.Errorf("stream of %s (status %d) held %v", address, resp.StatusCode, states)
 	}
 }
 
