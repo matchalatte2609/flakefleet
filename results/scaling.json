@@ -1,0 +1,93 @@
+{
+  "experiment": "scaling",
+  "recorded": "2026-12-23T03:56:13Z",
+  "command": "ff bench scaling -workers 1,2,4,8 -suites sleep,cpu -reps 5 -note \"PostgreSQL ran in Docker Desktop on the same machine. The M3 Pro has 5 performance and 6 efficiency cores.\"",
+  "machine": {
+    "os": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3 Pro",
+    "cpus": 11,
+    "go": "go1.26.4"
+  },
+  "repetitions": 5,
+  "notes": [
+    "Time from submitting a run until it was done, with a real coordinator and worker processes on one machine and PostgreSQL.",
+    "Each worker runs one test at a time and takes a shard of 10 tests at once. An idle worker asks for work every 500 ms, so a run can wait that long to start.",
+    "sleep: tests that wait 200 ms. cpu: tests that each do a fixed amount of hashing, about 200 ms when a core is free.",
+    "PostgreSQL ran in Docker Desktop on the same machine. The M3 Pro has 5 performance and 6 efficiency cores."
+  ],
+  "results": [
+    {
+      "suite": "sleep",
+      "workers": 1,
+      "tests": 160,
+      "median_s": 35.325,
+      "min_s": 34.777,
+      "max_s": 35.402,
+      "speedup": 1
+    },
+    {
+      "suite": "sleep",
+      "workers": 2,
+      "tests": 160,
+      "median_s": 17.96,
+      "min_s": 17.504,
+      "max_s": 18.058,
+      "speedup": 1.97
+    },
+    {
+      "suite": "sleep",
+      "workers": 4,
+      "tests": 160,
+      "median_s": 9.335,
+      "min_s": 9.27,
+      "max_s": 9.45,
+      "speedup": 3.78
+    },
+    {
+      "suite": "sleep",
+      "workers": 8,
+      "tests": 160,
+      "median_s": 5.041,
+      "min_s": 4.916,
+      "max_s": 5.273,
+      "speedup": 7.01
+    },
+    {
+      "suite": "cpu",
+      "workers": 1,
+      "tests": 160,
+      "median_s": 36.579,
+      "min_s": 36.398,
+      "max_s": 37.931,
+      "speedup": 1
+    },
+    {
+      "suite": "cpu",
+      "workers": 2,
+      "tests": 160,
+      "median_s": 18.82,
+      "min_s": 18.331,
+      "max_s": 18.928,
+      "speedup": 1.94
+    },
+    {
+      "suite": "cpu",
+      "workers": 4,
+      "tests": 160,
+      "median_s": 10.154,
+      "min_s": 10.062,
+      "max_s": 10.236,
+      "speedup": 3.6
+    },
+    {
+      "suite": "cpu",
+      "workers": 8,
+      "tests": 160,
+      "median_s": 6.925,
+      "min_s": 6.889,
+      "max_s": 7.202,
+      "speedup": 5.28
+    }
+  ]
+}

@@ -46,12 +46,15 @@ export FLAKEFLEET_DATABASE_URL='postgres://flakefleet:flakefleet@127.0.0.1:5433/
 ## Experiments
 
 `ff bench` measures the system and writes a results file under `results/`, which records the
-machine and the number of repetitions. The queue experiment times claims against PostgreSQL:
+machine and the number of repetitions. `queue` times claims against PostgreSQL, and `scaling`
+times a run with 1, 2, 4 and 8 workers (about 12 minutes). Run `make build` first, and leave
+the machine idle:
 
 ```sh
 docker compose up -d --wait
 export FLAKEFLEET_DATABASE_URL='postgres://flakefleet:flakefleet@127.0.0.1:5433/flakefleet?sslmode=disable'
 bin/ff bench queue -note 'say here where the database runs'
+bin/ff bench scaling -note 'say here where the database runs'
 ```
 
 ## Development

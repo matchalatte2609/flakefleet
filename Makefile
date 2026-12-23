@@ -22,6 +22,8 @@ build:
 	for suite in shop library booking courier ledger; do \
 		go test -c -o bin/$$suite.test ./corpus/testdata/$$suite || exit 1; \
 	done
+	go test -c -o bin/sleep.test ./cmd/ff/testdata/scaling/sleep
+	go test -c -o bin/cpu.test ./cmd/ff/testdata/scaling/cpu
 
 # Regenerates the Go code from proto/. The generated files are committed.
 proto:

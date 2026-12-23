@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -85,39 +86,83 @@ func ms(d time.Duration) float64 {
 	return math.Round(float64(d)/float64(time.Millisecond)*1000) / 1000
 }
 
-const benchUsage = "usage: ff bench queue [-database URL] [-claimers list] [-shards n] [-reps n] [-note text] [-out file]"
+const benchUsage = `usage: ff bench <experiment> [-database URL] [-reps n] [-note text] [-out file]
+  queue    [-claimers list] [-shards n]
+  scaling  [-workers list] [-suites list] [-bin dir]`
+
+// experiment runs one experiment, printing as it goes.
+type experiment func(ctx context.Context, database string, reps int, out io.Writer) (report, error)
 
 // bench runs one experiment and writes its results file.
 func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "queue" {
-		_, _ = fmt.Fprintln(stderr, benchUsage)
+	usage := func(problem any) int {
+		_, _ = fmt.Fprintf(stderr, "ff: %v\n%s\n", problem, benchUsage)
 		return exitError
 	}
-	flags := flag.NewFlagSet("ff bench queue", flag.ContinueOnError)
+	if len(args) == 0 {
+		return usage("name an experiment")
+	}
+	name := args[0]
+	flags := flag.NewFlagSet("ff bench "+name, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	// The environment variable keeps a password out of the process list.
 	database := flags.String("database", "", "PostgreSQL URL; defaults to $FLAKEFLEET_DATABASE_URL")
-	claimers := flags.String("claimers", "1,8,32", "numbers of concurrent claimers to compare")
-	shards := flags.Int("shards", 2000, "shards claimed in each repetition")
-	reps := flags.Int("reps", 5, "repetitions of each number of claimers")
-	out := flags.String("out", "results/queue.json", "results file")
+	reps := flags.Int("reps", 5, "repetitions of each case")
+	out := flags.String("out", "results/"+name+".json", "results file")
 	note := flags.String("note", "", "what the program cannot see, such as where the database runs")
+
+	// prepare reads the experiment's own flags, and describes them for the file.
+	var prepare func() (experiment, string, error)
+	switch name {
+	case "queue":
+		claimers := flags.String("claimers", "1,8,32", "numbers of concurrent claimers to compare")
+		shards := flags.Int("shards", 2000, "shards claimed in each repetition")
+		prepare = func() (experiment, string, error) {
+			levels, err := numbers(*claimers)
+			if err == nil && *shards < 1 {
+				err = errors.New("-shards must be at least 1")
+			}
+			run := func(ctx context.Context, database string, reps int, out io.Writer) (report, error) {
+				return benchQueue(ctx, database, levels, *shards, reps, out)
+			}
+			return run, fmt.Sprintf("-claimers %s -shards %d", *claimers, *shards), err
+		}
+	case "scaling":
+		workers := flags.String("workers", "1,2,4,8", "numbers of workers to compare")
+		suites := flags.String("suites", "sleep,cpu", "suites to run")
+		bin := flags.String("bin", "bin", "directory with coordinator, worker and <suite>.test")
+		prepare = func() (experiment, string, error) {
+			levels, err := numbers(*workers)
+			run := func(ctx context.Context, database string, reps int, out io.Writer) (report, error) {
+				return benchScaling(ctx, scaling{
+					bin: *bin, database: database, suites: strings.Split(*suites, ","), workers: levels, reps: reps,
+				}, out)
+			}
+			return run, fmt.Sprintf("-workers %s -suites %s", *workers, *suites), err
+		}
+	default:
+		return usage("unknown experiment " + name)
+	}
+
 	if err := flags.Parse(args[1:]); err != nil {
 		return exitError
 	}
 	if *database == "" {
 		*database = os.Getenv("FLAKEFLEET_DATABASE_URL")
 	}
-	levels, err := numbers(*claimers)
-	if err != nil || *database == "" || *shards < 1 || *reps < 1 || flags.NArg() != 0 {
-		_, _ = fmt.Fprintln(stderr, benchUsage)
-		_, _ = fmt.Fprintln(stderr, "a database is required, and every number must be at least 1")
-		return exitError
+	run, described, err := prepare()
+	switch {
+	case err != nil:
+		return usage(err)
+	case *database == "":
+		return usage("a database is required")
+	case *reps < 1 || flags.NArg() != 0:
+		return usage("-reps must be at least 1, and no other arguments are taken")
 	}
 
-	result, err := benchQueue(ctx, *database, levels, *shards, *reps, stdout)
+	result, err := run(ctx, *database, *reps, stdout)
 	if err == nil {
-		result.Command = fmt.Sprintf("ff bench queue -claimers %s -shards %d -reps %d", *claimers, *shards, *reps)
+		result.Command = fmt.Sprintf("ff bench %s %s -reps %d", name, described, *reps)
 		result.Recorded = time.Now().UTC().Truncate(time.Second)
 		result.Machine = thisMachine(ctx)
 		if *note != "" {

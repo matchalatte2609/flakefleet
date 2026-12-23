@@ -28,7 +28,7 @@ const (
 	exitError  = 2
 )
 
-const usage = "usage: ff run [-api URL] [-wait duration] <suite>\n       ff bench queue [flags]"
+const usage = "usage: ff run [-api URL] [-wait duration] <suite>\n       ff bench <experiment> [flags]"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

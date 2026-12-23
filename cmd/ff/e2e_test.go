@@ -370,3 +370,38 @@ func newSchema(ctx context.Context, t *testing.T) string {
 	u.RawQuery = query.Encode()
 	return u.String()
 }
+
+// The one-test suite stands in for the scaling suites, which take far longer.
+func TestBenchScaling(t *testing.T) {
+	database := os.Getenv("FLAKEFLEET_TEST_DATABASE_URL")
+	if database == "" {
+		t.Skip("FLAKEFLEET_TEST_DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	dir := build(ctx, t, "./testdata/smoke", "sleep.test")
+	t.Setenv("FLAKEFLEET_DATABASE_URL", database)
+	out := filepath.Join(dir, "scaling.json")
+
+	printed, err := exec.CommandContext(ctx, filepath.Join(dir, "ff"), "bench", "scaling",
+		"-bin", dir, "-suites", "sleep", "-workers", "1,2", "-reps", "1", "-out", out).CombinedOutput()
+	if err != nil {
+		t.Fatalf("ff bench: %v\n%s", err, printed)
+	}
+	var got struct {
+		Results []struct {
+			Workers, Tests int
+			Speedup        float64
+		}
+	}
+	body, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Results) != 2 || got.Results[0].Speedup != 1 || got.Results[1].Workers != 2 || got.Results[1].Tests != 1 {
+		t.Errorf("results file:\n%s", body)
+	}
+}
