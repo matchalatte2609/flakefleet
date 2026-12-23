@@ -25,3 +25,10 @@
 	reverse_proxy coordinator:8080
 	header Strict-Transport-Security "max-age=31536000"
 }
+
+# kvd, the second app on this server (see the kvd repository's docs/DEPLOY.md). Its
+# own host name, so its page can use / and /api/; no HSTS, because the parent
+# domain is not ours. Its container joins this project's "front" network.
+kvd.34-198-42-164.sslip.io {
+	reverse_proxy kvd:8080
+}
