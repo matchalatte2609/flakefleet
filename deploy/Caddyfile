@@ -1,7 +1,27 @@
-# SITE_ADDRESS is a domain name, for which Caddy gets and renews a certificate by
-# itself, or ":80" for plain HTTP. Caddy replaces any X-Forwarded-For that a
-# visitor sends with the address the visitor really has.
+# SITE_ADDRESS is a domain name or a public IP address, for which Caddy gets and
+# renews a certificate by itself, or ":80" for plain HTTP. Caddy replaces any
+# X-Forwarded-For that a visitor sends with the address the visitor really has.
+{
+	acme_ca {$ACME_CA}
+	# A browser that connects to an IP address does not say which one it wants.
+	default_sni {$SITE_ADDRESS}
+}
+
+# CERT=domain: the usual certificate, or none for ":80".
+(cert-domain) {
+}
+
+# CERT=ip: Let's Encrypt only certifies an IP address for about six days.
+(cert-ip) {
+	tls {
+		issuer acme {
+			profile shortlived
+		}
+	}
+}
+
 {$SITE_ADDRESS} {
+	import cert-{$CERT}
 	reverse_proxy coordinator:8080
 	header Strict-Transport-Security "max-age=31536000"
 }

@@ -162,6 +162,16 @@ cp deploy/env.example deploy/.env    # set the domain and a database password
 docker compose -f deploy/compose.yaml up -d --build
 ```
 
+Without a domain, set `SITE_ADDRESS` to the server's public IP address and `CERT=ip`. To build
+the image on a faster machine of the same architecture instead of on the server:
+
+```sh
+docker compose -f deploy/compose.yaml build coordinator
+docker save flakefleet:demo | gzip | ssh user@server 'gunzip | docker load'
+```
+
+and leave out `--build` on the server.
+
 Give the domain an IPv4 (A) record only: without IPv6 set up in Docker, all IPv6 visitors would
 count as one.
 

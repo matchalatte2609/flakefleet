@@ -8,7 +8,7 @@
 name: flakefleet-demo
 
 x-service: &service
-  restart: always
+  restart: unless-stopped
   logging:
     driver: json-file
     options: { max-size: 10m, max-file: "3" }
@@ -22,7 +22,7 @@ x-app: &app
   tmpfs: ["/tmp:size=256m,mode=1777,exec"]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
-  mem_limit: 512m
+  mem_limit: 256m
   pids_limit: 512
 
 # A worker that is killed, by a visitor or by a crash, is started again.
@@ -36,8 +36,11 @@ services:
   proxy:
     <<: *service
     image: caddy:2-alpine
+    mem_limit: 128m
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in deploy/.env}
+      CERT: ${CERT:-domain}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
     ports: ["80:80", "443:443"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
@@ -93,6 +96,7 @@ services:
   postgres:
     <<: *service
     image: postgres:18-alpine
+    mem_limit: 384m
     environment:
       POSTGRES_USER: flakefleet
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}

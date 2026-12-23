@@ -68,7 +68,8 @@ function StartRun() {
     };
   }, [attempt]);
 
-  const suite = chosen || suites[0]?.name || "";
+  // shop takes long enough for a visitor to kill a worker while it runs.
+  const suite = chosen || (suites.find((s) => s.name === "shop") ?? suites[0])?.name || "";
 
   async function start(event: FormEvent) {
     event.preventDefault();
