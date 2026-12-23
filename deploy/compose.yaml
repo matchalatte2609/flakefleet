@@ -1,0 +1,123 @@
+# The public demo on one server. From the root of the repository:
+#
+#	cp deploy/env.example deploy/.env    # then fill it in
+#	docker compose -f deploy/compose.yaml up -d --build
+#
+# Only the proxy is reachable from outside. This is not the development database
+# of the compose.yaml at the root.
+name: flakefleet-demo
+
+x-service: &service
+  restart: always
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-app: &app
+  <<: *service
+  image: flakefleet:demo
+  # Reaps the processes that tests leave behind.
+  init: true
+  read_only: true
+  tmpfs: ["/tmp:size=256m,mode=1777,exec"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 512m
+  pids_limit: 512
+
+# A worker that is killed, by a visitor or by a crash, is started again.
+x-worker: &worker
+  <<: *app
+  pull_policy: never
+  depends_on: [coordinator]
+  networks: [internal]
+
+services:
+  proxy:
+    <<: *service
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in deploy/.env}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Holds the certificates, which must outlive the container.
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [coordinator]
+    networks:
+      front:
+        # Fixed, because the coordinator believes X-Forwarded-For from it alone.
+        ipv4_address: 172.30.0.2
+
+  coordinator:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command:
+      - /app/bin/coordinator
+      - -grpc=0.0.0.0:7070
+      - -http=0.0.0.0:8080
+      - -web=/app/web
+      - -demo
+      - -trusted-proxy=172.30.0.2/32
+      # Some samples hang on purpose and are run up to 6 times.
+      - -test-timeout=5s
+      - -suite=shop=/app/suites/shop.test
+      - -suite=library=/app/suites/library.test
+      - -suite=booking=/app/suites/booking.test
+      - -suite=courier=/app/suites/courier.test
+      - -suite=ledger=/app/suites/ledger.test
+      - -suite=sleep=/app/suites/sleep.test
+    environment:
+      FLAKEFLEET_DATABASE_URL: postgres://flakefleet:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@postgres:5432/flakefleet?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [front, internal]
+
+  worker-1:
+    <<: *worker
+    command: [/app/bin/worker, -coordinator=coordinator:7070, -id=worker-1, -parallel=2]
+  worker-2:
+    <<: *worker
+    command: [/app/bin/worker, -coordinator=coordinator:7070, -id=worker-2, -parallel=2]
+  worker-3:
+    <<: *worker
+    command: [/app/bin/worker, -coordinator=coordinator:7070, -id=worker-3, -parallel=2]
+  worker-4:
+    <<: *worker
+    command: [/app/bin/worker, -coordinator=coordinator:7070, -id=worker-4, -parallel=2]
+
+  postgres:
+    <<: *service
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: flakefleet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: flakefleet
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "flakefleet", "-d", "flakefleet"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [internal]
+
+networks:
+  front:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          # Keeps other containers off the proxy's address.
+          ip_range: 172.30.0.128/25
+  # No way out: tests cannot reach the internet from a worker.
+  internal:
+    internal: true
+
+volumes:
+  pgdata:
+  caddy-data:
+  caddy-config:

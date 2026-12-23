@@ -1,0 +1,7 @@
+# SITE_ADDRESS is a domain name, for which Caddy gets and renews a certificate by
+# itself, or ":80" for plain HTTP. Caddy replaces any X-Forwarded-For that a
+# visitor sends with the address the visitor really has.
+{$SITE_ADDRESS} {
+	reverse_proxy coordinator:8080
+	header Strict-Transport-Security "max-age=31536000"
+}

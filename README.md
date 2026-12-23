@@ -151,6 +151,20 @@ that the run still finishes (needs Docker, kind, kubectl, curl and jq):
 sh deploy/kind-test.sh
 ```
 
+### Run the public demo
+
+`deploy/compose.yaml` runs the demo on one Linux server: a [Caddy](https://caddyserver.com) proxy
+for HTTPS, the coordinator, 4 workers and PostgreSQL. Only the proxy is reachable from outside.
+Point a domain name at the server, open ports 80 and 443, and then:
+
+```sh
+cp deploy/env.example deploy/.env    # set the domain and a database password
+docker compose -f deploy/compose.yaml up -d --build
+```
+
+Give the domain an IPv4 (A) record only: without IPv6 set up in Docker, all IPv6 visitors would
+count as one.
+
 ## Experiments
 
 `ff bench` measures the system and writes a results file under `results/`, which records the
