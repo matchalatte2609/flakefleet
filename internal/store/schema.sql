@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS runs (
     created      timestamptz NOT NULL
 );
 
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS trace_parent text NOT NULL DEFAULT '';
+
 -- Shards are claimed in id order, which is creation order.
 CREATE TABLE IF NOT EXISTS shards (
     id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

@@ -31,7 +31,8 @@ var _ core.Store = (*Store)(nil)
 
 type run struct {
 	core.Run
-	tests []*test
+	traceParent string
+	tests       []*test
 }
 
 type test struct {
@@ -62,6 +63,7 @@ type historyEntry struct {
 	run        core.RunID
 	hash, name string
 	outcome    core.Outcome
+	duration   time.Duration
 }
 
 // NewStore returns an empty Store.
@@ -79,7 +81,7 @@ func (s *Store) CreateRun(_ context.Context, spec core.RunSpec) (core.Run, error
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	r := &run{Run: core.Run{
+	r := &run{traceParent: spec.TraceParent, Run: core.Run{
 		ID:          core.RunID(strconv.Itoa(len(s.runs) + 1)),
 		BinaryHash:  spec.Binary.Hash,
 		RerunBudget: spec.RerunBudget,
@@ -127,7 +129,7 @@ func (s *Store) Claim(_ context.Context, worker core.WorkerID, ttl time.Duration
 		sh.held = true
 		sh.expires = s.clock.Now().Add(ttl)
 
-		out := core.Shard{ID: sh.id, RunID: sh.run.ID, Binary: sh.binary}
+		out := core.Shard{ID: sh.id, RunID: sh.run.ID, Binary: sh.binary, TraceParent: sh.run.traceParent}
 		for _, t := range sh.tests {
 			if t.status.State != core.StateQueued {
 				continue
@@ -205,7 +207,7 @@ func (s *Store) record(t *test, lease core.Lease, res core.Result) {
 		Attempt:    lease.Attempt,
 		RecordedAt: s.clock.Now(),
 	})
-	s.history = append(s.history, historyEntry{r.ID, r.BinaryHash, t.spec.Name, res.Outcome})
+	s.history = append(s.history, historyEntry{r.ID, r.BinaryHash, t.spec.Name, res.Outcome, res.Duration})
 
 	current := make([]core.Outcome, len(t.executions))
 	for i, e := range t.executions {
@@ -295,6 +297,20 @@ func (s *Store) History(_ context.Context, binaryHash, testName string) ([]core.
 	for _, h := range s.history {
 		if h.hash == binaryHash && h.name == testName {
 			out = append(out, h.outcome)
+		}
+	}
+	return out, nil
+}
+
+// Durations implements core.Runs.
+func (s *Store) Durations(_ context.Context, binaryHash string) (map[string]time.Duration, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := map[string]time.Duration{}
+	for _, h := range s.history {
+		if h.hash == binaryHash {
+			out[h.name] = h.duration
 		}
 	}
 	return out, nil

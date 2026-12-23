@@ -3,7 +3,7 @@
 The agent updates this file at the end of every step. "next" means: do the first unchecked
 step below. When a milestone has no steps yet, list its steps here first, then do the first.
 
-**Next step:** list the M5 steps, then do the first (M4 is done once CI passes)
+**Next step:** M5-A, M5-B and M5-C, built by three helpers at once
 
 ## M0 Skeleton
 - [x] M0.1 Go module, folder layout from PLAN.md, Makefile with `make check`, golangci-lint config, one passing test, .gitignore, short README
@@ -34,6 +34,17 @@ step below. When a milestone has no steps yet, list its steps here first, then d
 
 Nothing serves `web/dist` yet; that is left to M7-C or M8.
 ## M5 Wave 2: A recovery, B flake detection, C telemetry (helpers)
+- [x] M5.0 Shared groundwork (main agent): worker heartbeats, the run's trace passed to workers, past test
+  durations in `core.Runs`, and a pluggable `core.Sharder` in the API
+- [ ] M5-A (`store`, `sched`, `rpc`) Expire leases and publish what goes back to `QUEUED` under `rpc`'s read
+  lock; limit how often a shard is requeued, after which tests without a result become `FAILED`; a
+  longest-first `core.Sharder`
+- [ ] M5-B (`flake`, `corpus`) Rerun and history detectors; 200 sample tests with an answer key that the
+  detector cannot read. `corpus/testdata/shop` stays at 40, which the end-to-end test counts on
+- [ ] M5-C (`telemetry`, `httpapi`, `web`, `deploy`) Metrics and traces as wrappers around the `core`
+  interfaces and gRPC, so no other lane's files change; `httpapi` sets `RunSpec.TraceParent`; worker timeline
+- [ ] M5.1 Join in `cmd/` (main agent): expiry timer, sharder, detector, telemetry. Check that a killed
+  worker's tests finish elsewhere, a late result is rejected, and one trace covers submit to result
 ## M6 Experiments and results
 ## M7 Wave 3: A cache, B MCP tools, C Kubernetes and demo limits (helpers)
 ## M8 Public demo and final README

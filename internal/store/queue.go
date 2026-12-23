@@ -48,8 +48,8 @@ func (s *Store) Claim(ctx context.Context, worker core.WorkerID, ttl time.Durati
 			RETURNING attempt`, shardID, lease.Expires).Scan(&lease.Attempt); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT binary_path, binary_hash FROM runs WHERE id = $1`, runID).
-			Scan(&shard.Binary.Path, &shard.Binary.Hash); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT binary_path, binary_hash, trace_parent FROM runs WHERE id = $1`, runID).
+			Scan(&shard.Binary.Path, &shard.Binary.Hash, &shard.TraceParent); err != nil {
 			return err
 		}
 

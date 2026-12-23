@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/matchalatte2609/flakefleet/internal/core"
 	"github.com/matchalatte2609/flakefleet/internal/worker"
@@ -21,6 +23,12 @@ type oneShard struct {
 	tests   int
 	receipt pb.Receipt
 	stop    context.CancelFunc
+	// lease and traceParent go out with the shard.
+	lease       time.Duration
+	traceParent string
+	// held is the answer to heartbeats, and beats receives each one.
+	held  bool
+	beats chan *pb.HeartbeatRequest
 
 	claimed  bool
 	mu       sync.Mutex
@@ -33,7 +41,10 @@ func (c *oneShard) Claim(context.Context, *pb.ClaimRequest, ...grpc.CallOption) 
 		return &pb.ClaimResponse{}, nil
 	}
 	c.claimed = true
-	shard := &pb.Shard{Lease: &pb.Lease{ShardId: "s1", Attempt: 1}}
+	shard := &pb.Shard{Lease: &pb.Lease{ShardId: "s1", Attempt: 1}, TraceParent: c.traceParent}
+	if c.lease > 0 {
+		shard.LeaseDuration = durationpb.New(c.lease)
+	}
 	for i := range c.tests {
 		shard.Tests = append(shard.Tests, &pb.Test{TestId: strconv.Itoa(i), Name: strconv.Itoa(i)})
 	}
@@ -45,6 +56,26 @@ func (c *oneShard) Report(_ context.Context, req *pb.ReportRequest, _ ...grpc.Ca
 	defer c.mu.Unlock()
 	c.reported = append(c.reported, req.GetResults()[0].GetTestId())
 	return &pb.ReportResponse{Receipts: []pb.Receipt{c.receipt}}, nil
+}
+
+func (c *oneShard) Heartbeat(_ context.Context, req *pb.HeartbeatRequest, _ ...grpc.CallOption) (*pb.HeartbeatResponse, error) {
+	c.beats <- req
+	return &pb.HeartbeatResponse{LeaseHeld: c.held}, nil
+}
+
+// tickClock fires a wait only when the test sends a tick, and says how long
+// each wait was asked to be.
+type tickClock struct {
+	core.Clock
+	asked chan time.Duration
+	ticks chan time.Time
+}
+
+func (c tickClock) After(d time.Duration) <-chan time.Time {
+	if d > 0 {
+		c.asked <- d
+	}
+	return c.ticks
 }
 
 type runnerFunc func(context.Context, core.Test) error
@@ -144,4 +175,79 @@ func TestWorkerPool(t *testing.T) {
 			t.Errorf("started %d tests, reported %v", ran.now, got)
 		}
 	})
+}
+
+// beating starts a worker on one test with a 30s lease, and returns what drives it.
+func beating(t *testing.T, held bool, run runnerFunc) (*oneShard, tickClock, <-chan struct{}) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	client := &oneShard{
+		tests: 1, receipt: pb.Receipt_RECEIPT_RECORDED, stop: cancel,
+		lease: 30 * time.Second, held: held, beats: make(chan *pb.HeartbeatRequest, 8),
+	}
+	clock := tickClock{Clock: core.SystemClock{}, asked: make(chan time.Duration, 8), ticks: make(chan time.Time)}
+	w := &worker.Worker{ID: "w1", Client: client, Runner: run, Clock: clock}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.Run(ctx)
+	}()
+	return client, clock, done
+}
+
+func TestHeartbeats(t *testing.T) {
+	t.Run("keep coming while a test runs", func(t *testing.T) {
+		release := make(chan struct{})
+		client, clock, done := beating(t, true, func(context.Context, core.Test) error {
+			<-release
+			return nil
+		})
+		for range 2 {
+			if every := <-clock.asked; every != 10*time.Second {
+				t.Errorf("waited %v between heartbeats", every)
+			}
+			clock.ticks <- time.Time{}
+			if beat := <-client.beats; beat.GetWorkerId() != "w1" || beat.GetLease().GetAttempt() != 1 {
+				t.Errorf("heartbeat = %v", beat)
+			}
+		}
+		close(release)
+		<-done
+		if !slices.Equal(client.reported, []string{"0"}) {
+			t.Errorf("reported %v", client.reported)
+		}
+	})
+
+	t.Run("a lost lease stops the running test", func(t *testing.T) {
+		client, clock, done := beating(t, false, func(ctx context.Context, _ core.Test) error {
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		clock.ticks <- time.Time{}
+		<-done
+		if len(client.reported) != 0 {
+			t.Errorf("reported %v", client.reported)
+		}
+	})
+}
+
+func TestShardCarriesTheRunsTrace(t *testing.T) {
+	const id = "0af7651916cd43dd8448eb211c80319c"
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var got string
+	w := &worker.Worker{
+		ID:     "w1",
+		Client: &oneShard{tests: 1, stop: cancel, traceParent: "00-" + id + "-b7ad6b7169203331-01"},
+		Runner: runnerFunc(func(ctx context.Context, _ core.Test) error {
+			got = trace.SpanContextFromContext(ctx).TraceID().String()
+			return nil
+		}),
+		Clock: core.SystemClock{},
+	}
+	w.Run(ctx)
+	if got != id {
+		t.Errorf("the test ran in trace %s", got)
+	}
 }

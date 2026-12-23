@@ -63,6 +63,7 @@ func (s *Server) Claim(ctx context.Context, req *pb.ClaimRequest) (*pb.ClaimResp
 		LeaseDuration: durationpb.New(s.config.LeaseTTL),
 		BinaryPath:    shard.Binary.Path,
 		BinaryHash:    shard.Binary.Hash,
+		TraceParent:   shard.TraceParent,
 	}
 	events := make([]core.Event, len(shard.Tests))
 	for i, t := range shard.Tests {

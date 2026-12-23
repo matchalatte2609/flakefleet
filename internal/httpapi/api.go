@@ -9,12 +9,18 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/matchalatte2609/flakefleet/internal/core"
 )
 
-// shardSize is how many tests go into one shard.
+// shardSize is how many tests go into one shard by default.
 const shardSize = 10
+
+// inOrder is the default core.Sharder: shards of shardSize in the suite's order.
+func inOrder(tests []core.Test, _ map[string]time.Duration) [][]core.Test {
+	return slices.Collect(slices.Chunk(tests, shardSize))
+}
 
 // Suite is a test binary that the coordinator was started with. Clients can
 // only run these, by name.
@@ -60,6 +66,7 @@ type api struct {
 	runs        core.Runs
 	suites      map[string]Suite
 	rerunBudget int
+	sharder     core.Sharder
 
 	events   core.Events
 	clock    core.Clock
@@ -77,6 +84,11 @@ func WithEvents(events core.Events) Option {
 	return func(a *api) { a.events = events }
 }
 
+// WithSharder sets how the tests of a new run are split and ordered.
+func WithSharder(sharder core.Sharder) Option {
+	return func(a *api) { a.sharder = sharder }
+}
+
 // WithShutdown ends every open event stream when ctx ends. Without it an open
 // stream keeps http.Server.Shutdown waiting until its own deadline.
 func WithShutdown(ctx context.Context) Option {
@@ -92,7 +104,7 @@ func WithClock(clock core.Clock) Option {
 // NewHandler returns the JSON API.
 func NewHandler(runs core.Runs, suites map[string]Suite, rerunBudget int, options ...Option) http.Handler {
 	a := &api{
-		runs: runs, suites: suites, rerunBudget: rerunBudget,
+		runs: runs, suites: suites, rerunBudget: rerunBudget, sharder: inOrder,
 		clock: core.SystemClock{}, shutdown: context.Background(), epoch: rand.Text(),
 	}
 	for _, option := range options {
@@ -127,9 +139,15 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such suite")
 		return
 	}
+	durations, err := a.runs.Durations(r.Context(), suite.Binary.Hash)
+	if err != nil {
+		writeFailure(w, err)
+		return
+	}
 	run, err := a.runs.CreateRun(r.Context(), core.RunSpec{
-		Binary:      suite.Binary,
-		Shards:      slices.Collect(slices.Chunk(suite.Tests, shardSize)),
+		Binary: suite.Binary,
+		// A sharder may reorder what it is given, and the suite is shared.
+		Shards:      a.sharder(slices.Clone(suite.Tests), durations),
 		RerunBudget: a.rerunBudget,
 	})
 	if err != nil {

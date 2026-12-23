@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -16,7 +17,8 @@ import (
 
 // Worker claims shards from the coordinator, runs their tests in a pool of
 // goroutines and reports each result. It claims the next shard once the whole of
-// this one is done. It does not send heartbeats yet.
+// this one is done. While it works on a shard it sends heartbeats, three to each
+// lease duration, and drops the shard if the lease is lost.
 type Worker struct {
 	ID     core.WorkerID
 	Client pb.CoordinatorServiceClient
@@ -50,9 +52,16 @@ func (w *Worker) Run(ctx context.Context) {
 
 func (w *Worker) runShard(ctx context.Context, shard *pb.Shard) {
 	binary := core.Binary{Path: shard.GetBinaryPath(), Hash: shard.GetBinaryHash()}
+	// Ties the calls and test runs of this shard to the trace of its run.
+	ctx = propagation.TraceContext{}.Extract(ctx, propagation.MapCarrier{"traceparent": shard.GetTraceParent()})
 	// Dropping the shard kills the tests that are running and skips the rest.
 	shardCtx, drop := context.WithCancel(ctx)
 	defer drop()
+
+	var heart sync.WaitGroup
+	if every := shard.GetLeaseDuration().AsDuration() / 3; every > 0 {
+		heart.Go(func() { w.heartbeat(shardCtx, shard.GetLease(), every, drop) })
+	}
 
 	tests := make(chan *pb.Test)
 	var pool sync.WaitGroup
@@ -70,6 +79,32 @@ func (w *Worker) runShard(ctx context.Context, shard *pb.Shard) {
 	}
 	close(tests)
 	pool.Wait()
+	drop()
+	heart.Wait()
+}
+
+// heartbeat renews the lease until ctx ends, and calls drop if the lease is lost.
+func (w *Worker) heartbeat(ctx context.Context, lease *pb.Lease, every time.Duration, drop func()) {
+	for {
+		select {
+		case <-w.Clock.After(every):
+		case <-ctx.Done():
+			return
+		}
+		callCtx, cancel := context.WithTimeout(ctx, every)
+		resp, err := w.Client.Heartbeat(callCtx, &pb.HeartbeatRequest{WorkerId: string(w.ID), Lease: lease})
+		cancel()
+		switch {
+		case err != nil:
+			// The next one may still arrive in time.
+			if ctx.Err() == nil {
+				slog.Warn("heartbeat failed", "shard_id", lease.GetShardId(), "error", err)
+			}
+		case !resp.GetLeaseHeld():
+			drop()
+			return
+		}
+	}
 }
 
 // runTest runs one test under shardCtx and reports it under ctx, so that a

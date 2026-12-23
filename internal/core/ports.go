@@ -23,7 +23,14 @@ type RunSpec struct {
 	// batches should be claimed. Test IDs are left empty; the store assigns them.
 	Shards      [][]Test
 	RerunBudget int
+	// TraceParent is the W3C traceparent of the request that created the run,
+	// so that a trace can follow it to the workers. Empty means no trace.
+	TraceParent string
 }
+
+// Sharder splits the tests of a suite into the batches of a run, in the order
+// the batches should be claimed. durations holds what Runs.Durations knows.
+type Sharder func(tests []Test, durations map[string]time.Duration) [][]Test
 
 // Run is one execution of a suite.
 type Run struct {
@@ -125,6 +132,9 @@ type Runs interface {
 	// History lists every recorded outcome of a test name at a binary hash,
 	// across runs, oldest first.
 	History(ctx context.Context, binaryHash, testName string) ([]Outcome, error)
+	// Durations gives, for each test name with a recorded execution at a binary
+	// hash, how long the latest one took.
+	Durations(ctx context.Context, binaryHash string) (map[string]time.Duration, error)
 }
 
 // Store is all the durable state.

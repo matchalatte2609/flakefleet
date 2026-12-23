@@ -5,6 +5,7 @@ package coretest
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"testing"
@@ -113,6 +114,8 @@ func TestStore(t *testing.T, newStore NewStore) {
 		"heartbeat keeps the lease":   heartbeat,
 		"unknown ids":                 unknownIDs,
 		"history across runs":         history,
+		"latest durations":            latestDurations,
+		"trace parent reaches claims": traceParent,
 		"concurrent claims":           concurrentClaims,
 		"part done shard is requeued": partDone,
 	}
@@ -379,5 +382,35 @@ func concurrentClaims(f fixture) {
 		if n != 1 {
 			f.t.Errorf("shard %s was held %d times", id, n)
 		}
+	}
+}
+
+func latestDurations(f fixture) {
+	for _, took := range []time.Duration{3 * time.Second, time.Second} {
+		f.create(0, []string{"TestA", "TestB"})
+		shard, lease := f.claim("w1")
+		result := core.Result{TestID: shard.Tests[0].ID, Outcome: core.OutcomePassed, Duration: took}
+		if _, err := f.store.Record(f.ctx, lease, []core.Result{result}); err != nil {
+			f.t.Fatalf("Record: %v", err)
+		}
+	}
+	// TestB never ran, and the later TestA is the one that counts.
+	want := map[string]time.Duration{"TestA": time.Second}
+	if got, err := f.store.Durations(f.ctx, binary.Hash); err != nil || !maps.Equal(got, want) {
+		f.t.Errorf("Durations = %v, %v, want %v", got, err, want)
+	}
+	if other, err := f.store.Durations(f.ctx, "hash-2"); err != nil || len(other) != 0 {
+		f.t.Errorf("Durations of another binary = %v, %v", other, err)
+	}
+}
+
+func traceParent(f fixture) {
+	const parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+	spec := core.RunSpec{Binary: binary, Shards: [][]core.Test{{{Name: "TestA"}}}, TraceParent: parent}
+	if _, err := f.store.CreateRun(f.ctx, spec); err != nil {
+		f.t.Fatalf("CreateRun: %v", err)
+	}
+	if shard, _ := f.claim("w1"); shard.TraceParent != parent {
+		f.t.Errorf("TraceParent = %q, want %q", shard.TraceParent, parent)
 	}
 }

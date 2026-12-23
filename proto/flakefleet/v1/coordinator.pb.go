@@ -290,9 +290,11 @@ type Shard struct {
 	// How long the lease lasts from the claim or from the last heartbeat.
 	LeaseDuration *durationpb.Duration `protobuf:"bytes,2,opt,name=lease_duration,json=leaseDuration,proto3" json:"lease_duration,omitempty"`
 	// Precompiled Go test binary that holds every test in the shard.
-	BinaryPath    string  `protobuf:"bytes,3,opt,name=binary_path,json=binaryPath,proto3" json:"binary_path,omitempty"`
-	BinaryHash    string  `protobuf:"bytes,4,opt,name=binary_hash,json=binaryHash,proto3" json:"binary_hash,omitempty"`
-	Tests         []*Test `protobuf:"bytes,5,rep,name=tests,proto3" json:"tests,omitempty"`
+	BinaryPath string  `protobuf:"bytes,3,opt,name=binary_path,json=binaryPath,proto3" json:"binary_path,omitempty"`
+	BinaryHash string  `protobuf:"bytes,4,opt,name=binary_hash,json=binaryHash,proto3" json:"binary_hash,omitempty"`
+	Tests      []*Test `protobuf:"bytes,5,rep,name=tests,proto3" json:"tests,omitempty"`
+	// W3C traceparent of the request that created the run. May be empty.
+	TraceParent   string `protobuf:"bytes,6,opt,name=trace_parent,json=traceParent,proto3" json:"trace_parent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -360,6 +362,13 @@ func (x *Shard) GetTests() []*Test {
 		return x.Tests
 	}
 	return nil
+}
+
+func (x *Shard) GetTraceParent() string {
+	if x != nil {
+		return x.TraceParent
+	}
+	return ""
 }
 
 type Test struct {
@@ -717,7 +726,7 @@ const file_flakefleet_v1_coordinator_proto_rawDesc = "" +
 	"\rClaimResponse\x12*\n" +
 	"\x05shard\x18\x01 \x01(\v2\x14.flakefleet.v1.ShardR\x05shard\x12:\n" +
 	"\vretry_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\n" +
-	"retryAfter\"\xe2\x01\n" +
+	"retryAfter\"\x85\x02\n" +
 	"\x05Shard\x12*\n" +
 	"\x05lease\x18\x01 \x01(\v2\x14.flakefleet.v1.LeaseR\x05lease\x12@\n" +
 	"\x0elease_duration\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\rleaseDuration\x12\x1f\n" +
@@ -725,7 +734,8 @@ const file_flakefleet_v1_coordinator_proto_rawDesc = "" +
 	"binaryPath\x12\x1f\n" +
 	"\vbinary_hash\x18\x04 \x01(\tR\n" +
 	"binaryHash\x12)\n" +
-	"\x05tests\x18\x05 \x03(\v2\x13.flakefleet.v1.TestR\x05tests\"\xd0\x01\n" +
+	"\x05tests\x18\x05 \x03(\v2\x13.flakefleet.v1.TestR\x05tests\x12!\n" +
+	"\ftrace_parent\x18\x06 \x01(\tR\vtraceParent\"\xd0\x01\n" +
 	"\x04Test\x12\x17\n" +
 	"\atest_id\x18\x01 \x01(\tR\x06testId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x123\n" +

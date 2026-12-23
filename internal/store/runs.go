@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -16,10 +17,11 @@ func (s *Store) CreateRun(ctx context.Context, spec core.RunSpec) (core.Run, err
 	err := inTx(ctx, s.pool, func(tx pgx.Tx) error {
 		var runID int64
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO runs (binary_path, binary_hash, rerun_budget, created)
-			VALUES ($1, $2, $3, $4)
+			INSERT INTO runs (binary_path, binary_hash, rerun_budget, created, trace_parent)
+			VALUES ($1, $2, $3, $4, $5)
 			RETURNING id`,
-			spec.Binary.Path, spec.Binary.Hash, spec.RerunBudget, run.Created).Scan(&runID); err != nil {
+			spec.Binary.Path, spec.Binary.Hash, spec.RerunBudget, run.Created,
+			spec.TraceParent).Scan(&runID); err != nil {
 			return err
 		}
 		run.ID = formatID[core.RunID](runID)
@@ -147,4 +149,27 @@ func (s *Store) History(ctx context.Context, binaryHash, testName string) ([]cor
 		return nil, fmt.Errorf("history of %q: %w", testName, err)
 	}
 	return history, nil
+}
+
+// Durations implements core.Runs.
+func (s *Store) Durations(ctx context.Context, binaryHash string) (map[string]time.Duration, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT ON (test_name) test_name, duration_ns FROM executions
+		WHERE binary_hash = $1
+		ORDER BY test_name, id DESC`, binaryHash)
+	if err != nil {
+		return nil, fmt.Errorf("durations: %w", err)
+	}
+	durations := map[string]time.Duration{}
+	var (
+		name string
+		took time.Duration
+	)
+	if _, err := pgx.ForEachRow(rows, []any{&name, &took}, func() error {
+		durations[name] = took
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("durations: %w", err)
+	}
+	return durations, nil
 }

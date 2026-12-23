@@ -53,6 +53,8 @@ type Shard struct {
 	RunID  RunID
 	Binary Binary
 	Tests  []Test
+	// TraceParent is the run's RunSpec.TraceParent.
+	TraceParent string
 }
 
 // Result is the outcome of one execution of one test.

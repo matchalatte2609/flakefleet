@@ -56,6 +56,8 @@ func TestClaimHeartbeatReport(t *testing.T) {
 	run, err := store.CreateRun(ctx, core.RunSpec{
 		Binary: core.Binary{Path: "sample.test", Hash: "hash-1"},
 		Shards: [][]core.Test{{{Name: "TestA", Timeout: 2 * time.Second, Env: map[string]string{"K": "v"}}}},
+		// Passed through to the worker as it is.
+		TraceParent: "parent-1",
 	})
 	if err != nil {
 		t.Fatalf("CreateRun: %v", err)
@@ -65,7 +67,7 @@ func TestClaimHeartbeatReport(t *testing.T) {
 		t.Fatalf("Claim: %v", err)
 	}
 	shard := claimed.GetShard()
-	if shard.GetBinaryPath() != "sample.test" || shard.GetBinaryHash() != "hash-1" ||
+	if shard.GetBinaryPath() != "sample.test" || shard.GetBinaryHash() != "hash-1" || shard.GetTraceParent() != "parent-1" ||
 		shard.GetLeaseDuration().AsDuration() != 15*time.Second || len(shard.GetTests()) != 1 {
 		t.Fatalf("shard = %v", shard)
 	}

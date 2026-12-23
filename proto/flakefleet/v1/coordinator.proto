@@ -43,6 +43,8 @@ message Shard {
   string binary_path = 3;
   string binary_hash = 4;
   repeated Test tests = 5;
+  // W3C traceparent of the request that created the run. May be empty.
+  string trace_parent = 6;
 }
 
 message Test {
