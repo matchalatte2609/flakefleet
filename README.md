@@ -3,8 +3,8 @@
 A Go service that splits a test suite across a fleet of workers, survives workers dying
 mid-run, and separates flaky tests from real failures.
 
-**Status:** early development. A coordinator and workers run a suite end to end. Surviving
-dead workers and detecting flaky tests are not finished. See
+**Status:** early development. A coordinator and several workers run a suite end to end, and a
+web page shows it live. Surviving dead workers and detecting flaky tests are not finished. See
 [PLAN.md](PLAN.md) for the design and [PROGRESS.md](PROGRESS.md) for where the build is.
 
 ## Try it
@@ -60,6 +60,6 @@ Needs Node 22.12 or newer.
 ```sh
 cd web
 npm ci
-npm run dev     # local dev server
+npm run dev     # local dev server; the page needs a coordinator on 127.0.0.1:8080
 npm run build   # type-check and build
 ```

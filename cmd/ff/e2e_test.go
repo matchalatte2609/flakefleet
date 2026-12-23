@@ -27,53 +27,19 @@ var listening = regexp.MustCompile(`INFO listening grpc=(\S+) http=(\S+)`)
 func TestEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	dir := t.TempDir()
-	goTool := func(args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(ctx, "go", args...).CombinedOutput(); err != nil {
-			t.Fatalf("go %v: %v\n%s", args, err, out)
-		}
-	}
-	goTool("build", "-o", dir+string(os.PathSeparator), "../coordinator", "../worker", ".")
+	dir := build(ctx, t, "./testdata/smoke", "smoke.test")
 	suite := filepath.Join(dir, "smoke.test")
-	goTool("test", "-c", "-o", suite, "./testdata/smoke")
 
 	// Set before any program starts, so that its cleanup runs after they stop.
 	database := newSchema(ctx, t)
 	t.Setenv("FLAKEFLEET_DATABASE_URL", database)
 
-	// start runs a program until the test ends.
-	start := func(name string, args ...string) *bufio.Scanner {
-		t.Helper()
-		cmd := exec.CommandContext(ctx, filepath.Join(dir, name), args...)
-		stderr, err := cmd.StderrPipe()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := cmd.Start(); err != nil {
-			t.Fatalf("start %s: %v", name, err)
-		}
-		t.Cleanup(func() {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		})
-		return bufio.NewScanner(stderr)
-	}
-
 	coordinator := func() (grpcAddr, httpAddr string) {
 		t.Helper()
-		// Port 0 lets the system choose, and the coordinator logs what it got.
-		logs := start("coordinator", "-grpc", "127.0.0.1:0", "-http", "127.0.0.1:0", "-suite", "smoke="+suite)
-		for logs.Scan() {
-			if m := listening.FindStringSubmatch(logs.Text()); m != nil {
-				return m[1], m[2]
-			}
-		}
-		t.Fatal("the coordinator never listened")
-		return "", ""
+		return startCoordinator(ctx, t, dir, "-suite", "smoke="+suite)
 	}
 	grpcAddr, httpAddr := coordinator()
-	start("worker", "-coordinator", grpcAddr, "-id", "w1")
+	start(ctx, t, dir, "worker", "-coordinator", grpcAddr, "-id", "w1")
 
 	ff := func(args ...string) (string, int) {
 		t.Helper()
@@ -121,6 +87,100 @@ func TestEndToEnd(t *testing.T) {
 	if !run.Done || len(run.Tests) != 1 || run.Tests[0].State != "PASSED" || run.Tests[0].Worker != "w1" {
 		t.Errorf("after a restart, run 1 is %+v (status %d)", run, resp.StatusCode)
 	}
+}
+
+// TestShopAcrossWorkers runs the 40 sample tests on four workers.
+func TestShopAcrossWorkers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("takes half a minute: some samples hang until their timeout")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	dir := build(ctx, t, "../../corpus/testdata/shop", "shop.test")
+	t.Setenv("FLAKEFLEET_DATABASE_URL", newSchema(ctx, t))
+
+	// Long enough for the slow samples on a busy machine.
+	grpcAddr, httpAddr := startCoordinator(ctx, t, dir,
+		"-test-timeout", "5s", "-suite", "shop="+filepath.Join(dir, "shop.test"))
+	for _, id := range []string{"w1", "w2", "w3", "w4"} {
+		start(ctx, t, dir, "worker", "-coordinator", grpcAddr, "-id", id, "-parallel", "4")
+	}
+
+	out, err := exec.CommandContext(ctx, filepath.Join(dir, "ff"),
+		"run", "-api", "http://"+httpAddr, "-wait", "3m", "shop").CombinedOutput()
+	// Exit code 1: the suite holds tests that fail on purpose.
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		t.Fatalf("ff run: %v\n%s", err, out)
+	}
+
+	states := map[string]int{}
+	workers := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^(\w+) +Test\w+ +\((\w+)\)$`).FindAllStringSubmatch(string(out), -1) {
+		states[m[1]]++
+		workers[m[2]] = true
+	}
+	// 3 samples hang, 5 fail, and 5 are flaky, so their state varies.
+	total := states["PASSED"] + states["FLAKY"] + states["FAILED"] + states["TIMED_OUT"]
+	if total != 40 || states["TIMED_OUT"] != 3 || states["FAILED"] < 5 || states["FAILED"] > 10 {
+		t.Errorf("final states %v:\n%s", states, out)
+	}
+	// Which workers get a shard depends on timing, so only sharing is required.
+	if len(workers) < 2 {
+		t.Errorf("one worker ran everything:\n%s", out)
+	}
+	t.Logf("final states %v on %d workers", states, len(workers))
+}
+
+// build compiles the three programs and the suite in pkg into a new directory.
+func build(ctx context.Context, t *testing.T, pkg, suite string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{"build", "-o", dir + string(os.PathSeparator), "../coordinator", "../worker", "."},
+		{"test", "-c", "-o", filepath.Join(dir, suite), pkg},
+	} {
+		if out, err := exec.CommandContext(ctx, "go", args...).CombinedOutput(); err != nil {
+			t.Fatalf("go %v: %v\n%s", args, err, out)
+		}
+	}
+	return dir
+}
+
+// start runs a program until the test ends. It is interrupted first, so that a
+// worker can kill the tests it is running.
+func start(ctx context.Context, t *testing.T, dir, name string, args ...string) *bufio.Scanner {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, filepath.Join(dir, name), args...)
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start %s: %v", name, err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Signal(os.Interrupt)
+		kill := time.AfterFunc(10*time.Second, func() { _ = cmd.Process.Kill() })
+		defer kill.Stop()
+		_ = cmd.Wait()
+	})
+	return bufio.NewScanner(stderr)
+}
+
+// startCoordinator starts a coordinator on ports of the system's choosing and
+// returns the addresses that it logs.
+func startCoordinator(ctx context.Context, t *testing.T, dir string, args ...string) (grpcAddr, httpAddr string) {
+	t.Helper()
+	logs := start(ctx, t, dir, "coordinator",
+		append([]string{"-grpc", "127.0.0.1:0", "-http", "127.0.0.1:0"}, args...)...)
+	for logs.Scan() {
+		if m := listening.FindStringSubmatch(logs.Text()); m != nil {
+			return m[1], m[2]
+		}
+	}
+	t.Fatal("the coordinator never listened")
+	return "", ""
 }
 
 // checkStream reads the live stream of the finished run, which holds the changes
