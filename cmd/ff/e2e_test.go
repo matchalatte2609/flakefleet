@@ -425,3 +425,42 @@ func TestBenchScheduling(t *testing.T) {
 		t.Fatalf("ff bench: %v\n%s", err, printed)
 	}
 }
+
+// A small crash experiment, with kills close enough together to strand tests.
+func TestBenchCrash(t *testing.T) {
+	database := os.Getenv("FLAKEFLEET_TEST_DATABASE_URL")
+	if database == "" {
+		t.Skip("FLAKEFLEET_TEST_DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dir := build(ctx, t, "./testdata/crash", "crash.test")
+	t.Setenv("FLAKEFLEET_DATABASE_URL", database)
+	out := filepath.Join(dir, "crash.json")
+
+	printed, err := exec.CommandContext(ctx, filepath.Join(dir, "ff"), "bench", "crash", "-bin", dir,
+		"-runs", "3", "-workers", "2", "-kill-min", "700ms", "-kill-max", "900ms", "-out", out).CombinedOutput()
+	if err != nil {
+		t.Fatalf("ff bench: %v\n%s", err, printed)
+	}
+	var got struct {
+		Results []struct {
+			Tests, Kills int
+			Stranded     int `json:"stranded_tests"`
+			Lost         int `json:"lost_results"`
+			Started      int `json:"executions_started"`
+			Twice        int `json:"recorded_more_than_once"`
+		}
+	}
+	body, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	row := got.Results[0]
+	if row.Tests != 60 || row.Kills == 0 || row.Stranded == 0 || row.Lost != 0 || row.Twice != 0 || row.Started < 60 {
+		t.Errorf("results file:\n%s", body)
+	}
+}

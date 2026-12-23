@@ -50,7 +50,7 @@ machine and the number of repetitions. `queue` times claims against PostgreSQL, 
 times a run with 1, 2, 4 and 8 workers (about 12 minutes). `scheduling` compares arrival order
 with longest-first over 20 repetitions (`-reps 20`, about 20 minutes). `flake` scores the
 rerun detector against the sample tests' answer key with 1, 3, 5 and 10 reruns, and needs no
-database. Run `make build` first, and leave
+database. `crash` kills workers at random while they work through 1,000 runs. Run `make build` first, and leave
 the machine idle:
 
 ```sh
@@ -60,6 +60,7 @@ bin/ff bench queue -note 'say here where the database runs'
 bin/ff bench scaling -note 'say here where the database runs'
 bin/ff bench scheduling -reps 20 -note 'say here where the database runs'
 bin/ff bench flake -reps 100
+bin/ff bench crash -note 'say here where the database runs'
 ```
 
 ## Development

@@ -151,56 +151,17 @@ func timeRun(ctx context.Context, cfg fleet) (out timed, err error) {
 	}
 	defer func() { err = errors.Join(err, drop()) }()
 
-	var running []*exec.Cmd
-	defer func() {
-		for _, cmd := range slices.Backward(running) {
-			// An interrupted worker kills the tests it is running.
-			_ = cmd.Process.Signal(syscall.SIGINT)
-			_ = cmd.Wait()
-		}
-	}()
-	start := func(name string, args ...string) (io.Reader, error) {
-		cmd := exec.CommandContext(ctx, filepath.Join(cfg.bin, name), args...)
-		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGINT) }
-		cmd.WaitDelay = 10 * time.Second
-		cmd.Env = append(os.Environ(), "FLAKEFLEET_DATABASE_URL="+database)
-		logs, err := cmd.StderrPipe()
-		if err != nil {
-			return nil, err
-		}
-		if err := cmd.Start(); err != nil {
-			return nil, err
-		}
-		running = append(running, cmd)
-		return logs, nil
-	}
-
-	logs, err := start("coordinator", append([]string{"-grpc", "127.0.0.1:0", "-http", "127.0.0.1:0",
-		"-suite", cfg.suite + "=" + filepath.Join(cfg.bin, cfg.suite+".test")}, cfg.coordinatorArgs...)...)
+	procs := processes{bin: cfg.bin, database: database}
+	defer procs.stop()
+	grpcAddr, httpAddr, err := procs.coordinator(ctx, cfg.suite, cfg.coordinatorArgs...)
 	if err != nil {
 		return timed{}, err
 	}
-	var grpcAddr, httpAddr, last string
-	lines := bufio.NewScanner(logs)
-	for grpcAddr == "" && lines.Scan() {
-		last = lines.Text()
-		if m := listening.FindStringSubmatch(last); m != nil {
-			grpcAddr, httpAddr = m[1], m[2]
-		}
-	}
-	if grpcAddr == "" {
-		return timed{}, fmt.Errorf("the coordinator did not start: %s", last)
-	}
-	// A full pipe would stop the coordinator.
-	go func() { _, _ = io.Copy(io.Discard, logs) }()
 
 	for i := range cfg.workers {
-		logs, err := start("worker", "-coordinator", grpcAddr, "-id", fmt.Sprintf("w%d", i+1),
-			"-parallel", strconv.Itoa(cfg.parallel))
-		if err != nil {
+		if _, err := procs.worker(ctx, grpcAddr, fmt.Sprintf("w%d", i+1), cfg.parallel); err != nil {
 			return timed{}, err
 		}
-		go func() { _, _ = io.Copy(io.Discard, logs) }()
 	}
 	clock := core.SystemClock{}
 	// Lets every worker connect and start asking.
@@ -250,6 +211,74 @@ func (c client) timeSuite(ctx context.Context, suite string) (time.Duration, []s
 		names[i] = t.Name
 	}
 	return took, names, nil
+}
+
+// processes are the coordinator and workers that an experiment started.
+type processes struct {
+	// bin holds coordinator, worker and the test binaries.
+	bin, database string
+	// env is added to the environment of every process.
+	env     []string
+	running []*exec.Cmd
+}
+
+// start runs a program and returns it with what it logs, which the caller must
+// keep reading: a full pipe would stop the program.
+func (p *processes) start(ctx context.Context, name string, args ...string) (*exec.Cmd, io.Reader, error) {
+	cmd := exec.CommandContext(ctx, filepath.Join(p.bin, name), args...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGINT) }
+	cmd.WaitDelay = 10 * time.Second
+	cmd.Env = append(os.Environ(), "FLAKEFLEET_DATABASE_URL="+p.database)
+	cmd.Env = append(cmd.Env, p.env...)
+	logs, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, nil, err
+	}
+	p.running = append(p.running, cmd)
+	return cmd, logs, nil
+}
+
+// coordinator starts a coordinator of one suite and returns its addresses.
+func (p *processes) coordinator(ctx context.Context, suite string, args ...string) (grpcAddr, httpAddr string, err error) {
+	_, logs, err := p.start(ctx, "coordinator", append([]string{"-grpc", "127.0.0.1:0", "-http", "127.0.0.1:0",
+		"-suite", suite + "=" + filepath.Join(p.bin, suite+".test")}, args...)...)
+	if err != nil {
+		return "", "", err
+	}
+	var last string
+	lines := bufio.NewScanner(logs)
+	for lines.Scan() {
+		last = lines.Text()
+		if m := listening.FindStringSubmatch(last); m != nil {
+			go func() { _, _ = io.Copy(io.Discard, logs) }()
+			return m[1], m[2], nil
+		}
+	}
+	return "", "", fmt.Errorf("the coordinator did not start: %s", last)
+}
+
+func (p *processes) worker(ctx context.Context, grpcAddr, id string, parallel int) (*exec.Cmd, error) {
+	cmd, logs, err := p.start(ctx, "worker", "-coordinator", grpcAddr, "-id", id, "-parallel", strconv.Itoa(parallel))
+	if err != nil {
+		return nil, err
+	}
+	go func() { _, _ = io.Copy(io.Discard, logs) }()
+	return cmd, nil
+}
+
+// stop ends every process, the last started first. An interrupted worker kills
+// the tests it is running. A process already waited for is left alone.
+func (p *processes) stop() {
+	for _, cmd := range slices.Backward(p.running) {
+		if cmd.ProcessState != nil {
+			continue
+		}
+		_ = cmd.Process.Signal(syscall.SIGINT)
+		_ = cmd.Wait()
+	}
 }
 
 // newSchema returns the database URL of a new empty schema, and a function that

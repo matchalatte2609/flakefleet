@@ -1,0 +1,40 @@
+{
+  "experiment": "crash",
+  "recorded": "2026-12-23T05:00:53Z",
+  "command": "ff bench crash -runs 1000 -workers 8 -parallel 4 -kill-min 1s -kill-max 3s -seed 1 -reps 1 -note \"PostgreSQL ran in Docker Desktop on the same machine.\"",
+  "machine": {
+    "os": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3 Pro",
+    "cpus": 11,
+    "go": "go1.26.4"
+  },
+  "repetitions": 1,
+  "notes": [
+    "A real coordinator and workers on one machine with PostgreSQL. All runs of 20 tests, each 500 ms, are submitted first. Workers are then killed with SIGKILL at random and replaced until all are done.",
+    "Leases last 15 s, with a heartbeat every 5 s. The coordinator was never killed.",
+    "A test may execute more than once; its result is recorded once.",
+    "PostgreSQL ran in Docker Desktop on the same machine."
+  ],
+  "results": [
+    {
+      "runs": 1000,
+      "tests": 20000,
+      "workers": 8,
+      "parallel": 4,
+      "kills": 203,
+      "kills_mid_run": 194,
+      "stranded_tests": 1201,
+      "lost_results": 0,
+      "not_passed": 0,
+      "recorded_more_than_once": 0,
+      "executions_started": 20637,
+      "executions_finished": 20637,
+      "duplicate_executions": 637,
+      "recovery_p50_s": 16.073,
+      "recovery_p99_s": 33.257,
+      "recovery_max_s": 49.102,
+      "total_s": 414.736
+    }
+  ]
+}

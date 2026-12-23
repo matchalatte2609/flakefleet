@@ -25,6 +25,7 @@ build:
 	go test -c -o bin/sleep.test ./cmd/ff/testdata/scaling/sleep
 	go test -c -o bin/cpu.test ./cmd/ff/testdata/scaling/cpu
 	go test -c -o bin/mixed.test ./cmd/ff/testdata/scheduling/mixed
+	go test -c -o bin/crash.test ./cmd/ff/testdata/crash
 
 # Regenerates the Go code from proto/. The generated files are committed.
 proto:

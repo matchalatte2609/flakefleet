@@ -90,7 +90,8 @@ const benchUsage = `usage: ff bench <experiment> [-database URL] [-reps n] [-not
   queue       [-claimers list] [-shards n]
   scaling     [-workers list] [-suites list] [-bin dir]
   scheduling  [-workers n] [-parallel list] [-bin dir]
-  flake       [-budgets list] [-parallel n] [-timeout duration] [-bin dir]   (no database)`
+  flake       [-budgets list] [-parallel n] [-timeout duration] [-bin dir]   (no database)
+  crash       [-runs n] [-workers n] [-parallel n] [-kill-min d] [-kill-max d] [-seed n] [-bin dir]`
 
 // experiment runs one experiment, printing as it goes.
 type experiment func(ctx context.Context, database string, reps int, out io.Writer) (report, error)
@@ -109,11 +110,11 @@ func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	// The environment variable keeps a password out of the process list.
 	database := flags.String("database", "", "PostgreSQL URL; defaults to $FLAKEFLEET_DATABASE_URL")
-	reps := flags.Int("reps", 5, "repetitions of each case")
+	reps := flags.Int("reps", 0, "repetitions of each case; 5 by default, 1 for crash")
 	out := flags.String("out", "results/"+name+".json", "results file")
 	note := flags.String("note", "", "what the program cannot see, such as where the database runs")
 
-	needsDatabase := true
+	needsDatabase, defaultReps := true, 5
 	// prepare reads the experiment's own flags, and describes them for the file.
 	var prepare func() (experiment, string, error)
 	switch name {
@@ -177,6 +178,29 @@ func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			}
 			return run, fmt.Sprintf("-budgets %s -parallel %d -timeout %s", *budgets, *parallel, *timeout), err
 		}
+	case "crash":
+		defaultReps = 1
+		runs := flags.Int("runs", 1000, "runs to submit, of 20 tests each")
+		workers := flags.Int("workers", 8, "workers alive at any time")
+		parallel := flags.Int("parallel", 4, "tests at once per worker")
+		killMin := flags.Duration("kill-min", time.Second, "shortest time between kills")
+		killMax := flags.Duration("kill-max", 3*time.Second, "longest time between kills")
+		seed := flags.Uint64("seed", 1, "seed of the random choice of when and whom to kill")
+		bin := flags.String("bin", "bin", "directory with coordinator, worker and crash.test")
+		prepare = func() (experiment, string, error) {
+			var err error
+			if *runs < 1 || *workers < 1 || *parallel < 1 || *killMin <= 0 || *killMax < *killMin {
+				err = errors.New("counts and times must be above zero, and -kill-max at least -kill-min")
+			}
+			run := func(ctx context.Context, database string, reps int, out io.Writer) (report, error) {
+				return benchCrash(ctx, crashes{
+					bin: *bin, database: database, runs: *runs, workers: *workers, parallel: *parallel,
+					killMin: *killMin, killMax: *killMax, seed: *seed, reps: reps,
+				}, out)
+			}
+			return run, fmt.Sprintf("-runs %d -workers %d -parallel %d -kill-min %s -kill-max %s -seed %d",
+				*runs, *workers, *parallel, *killMin, *killMax, *seed), err
+		}
 	default:
 		return usage("unknown experiment " + name)
 	}
@@ -187,6 +211,9 @@ func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *database == "" {
 		*database = os.Getenv("FLAKEFLEET_DATABASE_URL")
 	}
+	if *reps == 0 {
+		*reps = defaultReps
+	}
 	run, described, err := prepare()
 	switch {
 	case err != nil:
@@ -194,7 +221,7 @@ func bench(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case needsDatabase && *database == "":
 		return usage("a database is required")
 	case *reps < 1 || flags.NArg() != 0:
-		return usage("-reps must be at least 1, and no other arguments are taken")
+		return usage("-reps must not be negative, and no other arguments are taken")
 	}
 
 	result, err := run(ctx, *database, *reps, stdout)
